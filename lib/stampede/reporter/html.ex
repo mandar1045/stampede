@@ -451,8 +451,35 @@ defmodule Stampede.Reporter.HTML do
         throughput ++ latency ++ [{"Errors", integer(errors), nil, if(errors > 0, do: "bad")}]
 
     llm? = Map.has_key?(totals, "llm.tokens.output")
-    tile_grid(tiles ++ if(llm?, do: llm_tiles(metrics), else: []))
+
+    tile_grid(
+      tiles ++
+        if(llm?, do: llm_tiles(metrics), else: []) ++
+        delivery_tiles(totals, metrics, "the last second")
+    )
   end
+
+  # Runs that track messages lead with whether they arrived, zeros included.
+  # `totals` are counts over the whole run, `metrics` give the timings.
+  defp delivery_tiles(%{"delivery.received" => received} = totals, metrics, note) do
+    lost = Map.get(totals, "delivery.lost", 0)
+    missed = Map.get(totals, "delivery.missed", 0)
+
+    rejoin =
+      case metrics["channel.rejoin"] do
+        nil -> []
+        rejoin -> [{"Rejoin p95", milliseconds(rejoin.p95), "after a dropped connection"}]
+      end
+
+    [
+      {"Lost", integer(lost), "of #{integer(received)} tracked messages",
+       if(lost > 0, do: "bad", else: "good")},
+      {"Missed while away", integer(missed)},
+      {"Delivery p95", p95(metrics["delivery.latency"]), note}
+    ] ++ rejoin
+  end
+
+  defp delivery_tiles(_totals, _metrics, _note), do: []
 
   # Runs against AI model servers also show what those are judged by. A
   # second of a live run can go by without a finished request.
@@ -475,9 +502,10 @@ defmodule Stampede.Reporter.HTML do
   # The timing to lead with: the first one a threshold judges, or else the
   # most telling one the run has.
   defp main_metric(metrics, thresholds) do
+    # Server and delivery timings have tiles of their own.
     judged =
       for %{metric: name} <- thresholds,
-          not String.starts_with?(name, "server."),
+          not String.starts_with?(name, ["server.", "delivery."]),
           do: name
 
     Enum.find(judged ++ @main_metrics, &match?(%{type: :timing}, metrics[&1]))
@@ -624,7 +652,9 @@ defmodule Stampede.Reporter.HTML do
         if(metrics["iterations.dropped"],
           do: [{"Dropped", integer(count(metrics, "iterations.dropped"))}],
           else: []
-        ) ++ if(metrics["llm.tokens.output"], do: llm_tiles(metrics), else: [])
+        ) ++
+        if(metrics["llm.tokens.output"], do: llm_tiles(metrics), else: []) ++
+        delivery_tiles(totals, metrics, nil)
 
     tile_grid(tiles)
   end

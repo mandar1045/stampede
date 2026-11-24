@@ -19,6 +19,7 @@ defmodule Stampede.Reporter do
       "#{inspect(result.scenario)} ran for #{seconds(result.duration)}\n",
       metrics(metrics, checks),
       checks(checks),
+      delivery(result.metrics),
       server(result.server),
       busy(busy_warning(result)),
       limit(result.limit),
@@ -155,6 +156,27 @@ defmodule Stampede.Reporter do
 
     ["\n  checks\n" | lines]
   end
+
+  # Lost and missed are worth saying even when they're zero, as that's the
+  # answer most runs that track messages are after.
+  defp delivery(%{"delivery.received" => received} = metrics) do
+    count = fn name -> get_in(metrics, ["delivery." <> name, :count]) || 0 end
+
+    rejoin =
+      case metrics["channel.rejoin"] do
+        nil -> ""
+        rejoin -> ", rejoined in #{milliseconds(rejoin.p95)} at p95"
+      end
+
+    [
+      "\n  delivery\n    #{integer(received.count)} tracked messages received: ",
+      "#{integer(count.("lost"))} lost, #{integer(count.("missed"))} missed while ",
+      "disconnected#{rejoin}, #{integer(count.("duplicates"))} duplicates, ",
+      "#{integer(count.("reordered"))} out of order\n"
+    ]
+  end
+
+  defp delivery(_metrics), do: []
 
   defp server(nil), do: []
 

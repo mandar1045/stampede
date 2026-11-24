@@ -113,6 +113,13 @@ defmodule Stampede.DashboardTest do
     Task.await(task)
   end
 
+  test "shows whether tracked messages arrived while a run goes", %{url: url} do
+    task = Task.async(fn -> Stampede.run(Stampede.Test.TrackedChat, vus: 4, duration: 2_500) end)
+
+    assert await_runs!(url, "Missed while away") =~ "Delivery p95"
+    Task.await(task, 30_000)
+  end
+
   test "serves finished runs as the HTML report and the JSON", %{url: url} do
     Stampede.run(Observed, vus: 1, duration: 200)
     runs = await_runs!(url, "Ran for")

@@ -48,6 +48,41 @@ defmodule Stampede.ReporterTest do
     assert output =~ "no metrics were recorded"
   end
 
+  test "says how many tracked messages were lost or missed, zeros included" do
+    counter = &%{type: :counter, count: &1, rate: 1.0}
+
+    rejoin = %{
+      type: :timing,
+      count: 2,
+      rate: 1.0,
+      min: 1.0,
+      mean: 1.0,
+      p50: 1.0,
+      p90: 1.0,
+      p95: 812.0,
+      p99: 812.0,
+      max: 812.0
+    }
+
+    metrics = %{"delivery.received" => counter.(12_000), "delivery.missed" => counter.(40)}
+
+    output =
+      Reporter.format(%Result{scenario: MyApp.Load.Lobby, duration: 1_000, metrics: metrics})
+
+    assert output =~
+             "  delivery\n    12,000 tracked messages received: 0 lost, 40 missed while " <>
+               "disconnected, 0 duplicates, 0 out of order\n"
+
+    metrics = Map.put(metrics, "channel.rejoin", rejoin)
+
+    output =
+      Reporter.format(%Result{scenario: MyApp.Load.Lobby, duration: 1_000, metrics: metrics})
+
+    assert output =~ "40 missed while disconnected, rejoined in 812.00ms at p95,"
+
+    refute Reporter.format(%Result{scenario: MyApp.Load.Lobby, duration: 0}) =~ "delivery"
+  end
+
   @check %{type: :check, count: 4, rate: 4.0, passed: 3, failed: 1, failed_rate: 0.25}
 
   test "formats checks apart from the other metrics" do

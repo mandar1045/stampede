@@ -58,6 +58,7 @@ defmodule Stampede.MixProject do
         "README.md",
         "guides/login.md",
         "guides/presence.md",
+        "guides/delivery.md",
         "guides/absinthe.md",
         "guides/ci.md",
         "guides/distributed.md",

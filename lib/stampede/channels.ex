@@ -23,8 +23,42 @@ defmodule Stampede.Channels do
     * `"channel.messages"` - messages pushed or broadcast by the server
     * `"channel.messages.dropped"` - messages dropped because the socket
       already held 1,000 unread ones
+    * `"channel.rejoin"` - for a VU whose connection dropped, the time until
+      its next socket joined the same topic again
+    * `"delivery.*"` - see "Delivery check" below
 
   Error replies, timeouts and closed connections all count as errors.
+
+  ## Delivery check
+
+  Pushes and casts with `track: true` carry a marker, and every VU that gets
+  one checks that each sender's tracked messages reach it once and in order:
+
+      :ok = Stampede.Channels.cast(socket, "room:1", "new_msg", %{body: "hi"}, track: true)
+
+  Nothing needs to change on the VUs that receive them. They record:
+
+    * `"delivery.received"` - tracked messages received
+    * `"delivery.latency"` - the time from sending to receiving. It's read
+      from the clocks of the two machines, so across load machines it's only
+      as close as their clocks are
+    * `"delivery.lost"` - messages that never arrived while the VU stayed
+      connected
+    * `"delivery.missed"` - messages sent while the VU's connection was down,
+      or its channel closed by the server, counted once it's back
+    * `"delivery.duplicates"` - messages that arrived more than once
+    * `"delivery.reordered"` - messages that arrived after a later one from
+      the same sender, which are no longer counted as lost or missed
+
+  The marker is a `"_stampede"` key in the payload, so the channel has to
+  broadcast the payload with it, as `broadcast!(socket, "new_msg", payload)`
+  does. A VU that leaves a topic or closes its socket on purpose isn't owed
+  what was sent meanwhile. Messages lost before a VU first hears from a
+  sender, or after it last does, can't be seen. And a tracked push that the
+  channel doesn't broadcast, such as one it refuses, looks lost to the
+  others, so track only what the server always broadcasts.
+
+  See the "Checking every message arrived" guide for an example.
 
   ## Binary payloads
 
@@ -39,7 +73,7 @@ defmodule Stampede.Channels do
   """
 
   alias Stampede.Channels.{Serializer, Socket}
-  alias Stampede.Metrics
+  alias Stampede.{Delivery, Metrics}
 
   @type socket :: pid()
   @type payload :: map() | {:binary, binary()}
@@ -99,9 +133,19 @@ defmodule Stampede.Channels do
     {uri, path, vsn} = request(url, opts)
     serializer = opts[:serializer] || if(vsn == "1.0.0", do: Serializer.V1, else: Serializer.V2)
 
-    with {:ok, socket} <- Socket.start_link(uri, path, serializer, opts) do
-      track(socket)
-      {:ok, socket}
+    # Inside a run, a VU whose last socket dropped picks up what it knew, so
+    # the messages missed while it was away are counted. A socket that fails
+    # to connect gives it back for the next try.
+    handover = if Metrics.current(), do: Delivery.take_handover()
+
+    case Socket.start_link(uri, path, serializer, Keyword.put(opts, :handover, handover)) do
+      {:ok, socket} ->
+        track(socket)
+        {:ok, socket}
+
+      {:error, reason} ->
+        if handover, do: Delivery.hand_over(self(), handover)
+        {:error, reason}
     end
   end
 
@@ -134,23 +178,43 @@ defmodule Stampede.Channels do
   not reply to.
 
   Takes the same options as `join/4`, with `:metric` defaulting to
-  `"channel.push"`.
+  `"channel.push"`, and:
+
+    * `:track` - when `true`, marks the message so that every VU that gets
+      it checks it arrived, once and in order. See "Delivery check" in the
+      module docs. Defaults to `false`.
   """
   @spec push(socket(), String.t(), String.t(), payload(), keyword()) ::
           {:ok, term()} | {:error, term()}
   def push(socket, topic, event, payload \\ %{}, opts \\ [])
       when is_binary(topic) and is_binary(event) do
-    opts = Keyword.validate!(opts, timeout: 5_000, metric: "channel.push")
+    opts = Keyword.validate!(opts, timeout: 5_000, metric: "channel.push", track: false)
+    check_trackable!(payload, opts)
     Socket.request(socket, {:push, topic, event, payload, opts})
   end
 
   @doc """
   Pushes `event` with `payload` to `topic` without waiting for a reply.
+
+  ## Options
+
+    * `:track` - as for `push/5`
   """
-  @spec cast(socket(), String.t(), String.t(), payload()) :: :ok
-  def cast(socket, topic, event, payload \\ %{}) when is_binary(topic) and is_binary(event) do
-    Socket.request(socket, {:cast, topic, event, payload})
+  @spec cast(socket(), String.t(), String.t(), payload(), keyword()) :: :ok
+  def cast(socket, topic, event, payload \\ %{}, opts \\ [])
+      when is_binary(topic) and is_binary(event) do
+    opts = Keyword.validate!(opts, track: false)
+    check_trackable!(payload, opts)
+    Socket.request(socket, {:cast, topic, event, payload, opts})
     :ok
+  end
+
+  defp check_trackable!(payload, opts) do
+    if opts[:track] and not is_map(payload) do
+      raise ArgumentError,
+            "track: true needs a map payload, to carry the \"_stampede\" marker, " <>
+              "got: #{inspect(payload)}"
+    end
   end
 
   @doc """
