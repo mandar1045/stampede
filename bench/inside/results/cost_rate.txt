@@ -1,0 +1,10 @@
+warmup | app cpu s: 169.5 |   iteration     39991  999.75  9.18ms  8.69ms  11.97ms  13.77ms  18.22ms  54.74ms
+none | app cpu s: 170.2 |   iteration     39992  999.78  9.63ms  8.69ms  12.21ms  14.33ms  21.38ms  124.29ms
+probe | app cpu s: 172.4 |   iteration           39984    999.58  9.42ms  8.69ms  11.73ms  13.23ms  21.81ms  112.46ms
+probe+profile 50% | app cpu s: 177.2 |   iteration           39987    999.65  9.24ms  8.52ms  11.27ms  12.46ms  18.96ms  131.97ms
+none | app cpu s: 169.5 |   iteration     39996  999.88  9.39ms  8.69ms  11.73ms  13.23ms  20.96ms  121.82ms
+probe | app cpu s: 170.2 |   iteration           39987    999.65  9.22ms  8.52ms  11.73ms  13.50ms  19.74ms  84.99ms
+probe+profile 50% | app cpu s: 174.4 |   iteration           39984    999.58  9.11ms  8.52ms  11.27ms  12.71ms  18.96ms  121.82ms
+none | app cpu s: 169.0 |   iteration     39991  999.77  9.39ms  8.69ms  12.21ms  14.33ms  20.14ms  101.76ms
+probe | app cpu s: 172.3 |   iteration           39990    999.73  9.36ms  8.69ms  11.73ms  13.50ms  18.59ms  121.82ms
+probe+profile 50% | app cpu s: 175.7 |   iteration           39993    999.83  9.07ms  8.52ms  11.27ms  12.71ms  18.22ms  99.74ms

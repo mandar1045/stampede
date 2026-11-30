@@ -1,0 +1,12 @@
+Recording 50% of the sessions on app@127.0.0.1 for 30s
+  352 steps, 155 sessions, 89 going on
+  729 steps, 328 sessions, 93 going on
+  1118 steps, 505 sessions, 180 going on
+505 sessions, 1118 steps, about 33.67 sessions starting a second in all
+  steps per session: 2 at the median, 4 at p90
+  following a step costs the app about 4.0µs of CPU
+  where sessions start:
+     66%  GET /api/feed
+     33%  join room:*
+      1%  push room:* shout
+Wrote the model to loadtest/crowd.json
