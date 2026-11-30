@@ -177,3 +177,42 @@ defmodule Stampede.Test.TrackedChat do
     Process.sleep(50)
   end
 end
+
+# Asks the test channel to run its busy loop, over and over, on one
+# connection for the whole run, as the run stops it.
+defmodule Stampede.Test.Crunching do
+  use Stampede.Scenario
+
+  @impl true
+  def run(_vu) do
+    {:ok, socket} = Stampede.Channels.connect(Stampede.TestEndpoint.socket_url())
+    {:ok, _reply} = Stampede.Channels.join(socket, "room:crunch")
+    crunch(socket)
+  end
+
+  defp crunch(socket) do
+    {:ok, _reply} = Stampede.Channels.push(socket, "room:crunch", "crunch", %{"n" => 200_000})
+    Stampede.increment("crunched")
+    crunch(socket)
+  end
+end
+
+# Stays in one room on one connection, sending tracked messages the room
+# broadcasts, until the run stops it or the connection breaks.
+defmodule Stampede.Test.Staying do
+  use Stampede.Scenario
+
+  @impl true
+  def run(_vu) do
+    {:ok, socket} = Stampede.Channels.connect(Stampede.TestEndpoint.socket_url())
+    {:ok, _reply} = Stampede.Channels.join(socket, "room:staying")
+    stay(socket)
+  end
+
+  defp stay(socket) do
+    :ok = Stampede.Channels.cast(socket, "room:staying", "shout", %{body: "hi"}, track: true)
+    {:ok, _reply} = Stampede.Channels.push(socket, "room:staying", "ping")
+    Process.sleep(50)
+    stay(socket)
+  end
+end

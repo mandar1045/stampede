@@ -37,6 +37,25 @@ defmodule Mix.Tasks.Stampede.Run do
     * `--probe` - the application's nodes to watch from the inside, separated
       by commas, see `:probe` in `Stampede.run/2`. The task must run on a
       named node, with the application's cookie.
+    * `--profile` - profiles the application halfway through the run, or at
+      the end of each step with `--find-limit`, which does it without being
+      asked. `--no-profile` turns that off. See `:profile` in
+      `Stampede.run/2`
+    * `--profile-at` - when to profile instead, separated by commas, such as
+      `30s,2m`
+    * `--profile-for` - how long each profile lasts, `5s` by default
+    * `--chaos` - takes the chaos actions of the scenarios, which are never
+      taken without it, see `:chaos` in `Stampede.run/2`
+    * `--repeat` - runs each scenario this many times after a warm-up, and
+      reports the median of each number, with the range over the runs
+    * `--baseline` - a file written with `--out` before, such as on the
+      branch a change goes into, to check each scenario against. A timing's
+      p95 fails when every run was more than `--max-regression` percent
+      slower than the baseline's, or more than a threshold relative to the
+      baseline allows, such as `{"channel.join", p95: "+15%"}`. A missing
+      file, or a scenario the file doesn't have, has nothing to compare with
+    * `--max-regression` - how many percent slower a timing's p95 may get
+      against `--baseline`, `20` by default
     * `--parallel` - runs the scenarios at the same time
     * `--dashboard` - serves a page that shows the runs as they happen, see
       `Stampede.Dashboard`
@@ -84,7 +103,14 @@ defmodule Mix.Tasks.Stampede.Run do
     step: :string,
     up_to: :string,
     hold: :string,
-    badge: :string
+    badge: :string,
+    profile: :boolean,
+    profile_at: :string,
+    profile_for: :string,
+    chaos: :boolean,
+    repeat: :integer,
+    baseline: :string,
+    max_regression: :float
   ]
 
   @impl true
@@ -216,6 +242,26 @@ defmodule Mix.Tasks.Stampede.Run do
         limit = if opts[:hold], do: [{:hold, parse_duration!(opts[:hold])} | limit], else: limit
         Keyword.put(overrides, :find_limit, if(limit == [], do: true, else: limit))
 
+      {:chaos, true}, overrides ->
+        Keyword.put(overrides, :chaos, true)
+
+      {:repeat, repeat}, overrides ->
+        Keyword.put(overrides, :repeat, repeat)
+
+      {:baseline, file}, overrides ->
+        Keyword.put(overrides, :baseline, file)
+
+      {:max_regression, percent}, overrides ->
+        Keyword.put(overrides, :regression, percent)
+
+      {:profile, profile}, overrides ->
+        Keyword.put(overrides, :profile, profile(profile, opts))
+
+      {key, _value}, overrides when key in [:profile_at, :profile_for] ->
+        if Keyword.has_key?(opts, :profile),
+          do: overrides,
+          else: Keyword.put(overrides, :profile, profile(true, opts))
+
       {:probe, nodes}, overrides ->
         probes =
           nodes |> String.split(",", trim: true) |> Enum.map(&String.to_atom(String.trim(&1)))
@@ -225,6 +271,28 @@ defmodule Mix.Tasks.Stampede.Run do
       {_option, _value}, overrides ->
         overrides
     end)
+  end
+
+  defp profile(false, opts) do
+    if opts[:profile_at] || opts[:profile_for] do
+      Mix.raise("Expected --profile-at and --profile-for without --no-profile")
+    end
+
+    false
+  end
+
+  defp profile(true, opts) do
+    at =
+      if times = opts[:profile_at] do
+        times |> String.split(",", trim: true) |> Enum.map(&parse_duration!(String.trim(&1)))
+      end
+
+    duration = if opts[:profile_for], do: parse_duration!(opts[:profile_for])
+
+    case Enum.reject([at: at, for: duration], fn {_key, value} -> is_nil(value) end) do
+      [] -> true
+      profile -> profile
+    end
   end
 
   defp parse_number!(key, value) do

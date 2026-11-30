@@ -164,10 +164,49 @@ defmodule Stampede do
       * `"server.ecto.query"` and `"server.ecto.queue"`, for every Ecto repo
 
       With an Ecto repo, it also sends how long queries waited for a pool
-      connection each second, and with a Postgres repo, Postgres's own
-      commits, writes, reads, WAL and waits, and its main settings, over a
-      connection of its own. A `:find_limit` verdict then says when the pool
-      or the database was the limit, and what to change.
+      connection each second, and times each query by its SQL, without its
+      parameters. With a Postgres repo, it reads Postgres's own commits,
+      writes, reads, WAL and waits, and its main settings, over a connection
+      of its own, and Postgres's own time and rows for each query when the
+      `pg_stat_statements` extension is there. A `:find_limit` verdict then
+      says when the pool or the database was the limit, and what to change.
+
+      It also says what the schedulers spent their time on every second,
+      such as running code, garbage collecting or spinning, and which kinds
+      of process did the work, every five seconds.
+
+    * `:profile` - with `:probe`, samples where the application's busiest
+      processes are for a few seconds, to tell which functions and lines the
+      work went to. With `:find_limit`, it profiles the end of each step's
+      hold without being asked, leaves those seconds out of the step's
+      thresholds, as profiling costs the application some CPU, and its
+      verdict names the function the work went to at the step that failed.
+      Takes `true`, which profiles halfway through other runs, `false`, or a
+      keyword list of:
+      * `:at` - when to profile instead, as a list of times into the run
+      * `:for` - how long each profile lasts, 5 seconds by default
+
+    * `:chaos` - breaks something in the application on purpose during the
+      run, such as killing a process or a node, or splitting two nodes, and
+      says what the users saw: dropped connections, errors, how long they took
+      to join again, messages lost or missed, and how long until the app was
+      back to how it was. Takes a list of actions, each a keyword list with
+      `:at` and one of `:kill`, `:kill_kind`, `:suspend`, `:split`,
+      `:kill_node`, `:stop_node` or `:run`. Actions given in a scenario's
+      `options/0` are only taken with `chaos: true`, or `--chaos`. They need
+      `:probe` on the nodes they act on. See the "Breaking things on purpose"
+      guide.
+
+    * `:repeat` - runs the scenario this many times after a warm-up, and
+      returns one result with the median of each number, and each timing's
+      range over the runs as `:spread`. Not with `:find_limit` or `:chaos`.
+
+    * `:baseline` - a result to check this one against, or the path of a file
+      written with `mix stampede.run --out`. Each timing's p95 may get
+      `:regression` percent slower, 20 by default, and thresholds can be
+      relative to it, such as `{"channel.join", p95: "+15%"}`. A timing only
+      fails when every run of a `:repeat` was over its limit. The result's
+      `:baseline` has the checks, and it doesn't pass when one failed.
 
     * `:progress` - prints the number of VUs, iterations and errors every
       second. Defaults to `false`.

@@ -26,6 +26,7 @@ defmodule Stampede.Limit do
     database_waits: %{},
     database_seconds: 0,
     database_settings: nil,
+    profiled: 0,
     steps: []
   ]
 
@@ -124,9 +125,34 @@ defmodule Stampede.Limit do
     if to >= step_to - @slack, do: check(limit), else: {:continue, limit}
   end
 
+  # A second spent profiling the app, which costs it some CPU, so the step
+  # isn't judged by it. It only counts towards the step's end, and whether
+  # the server went down.
+  def skip_second(%__MODULE__{} = limit, to, server_lost?) do
+    {_step_from, step_to} = window(limit, limit.index)
+
+    limit = %{
+      limit
+      | server_lost?: limit.server_lost? or server_lost?,
+        profiled: limit.profiled + 1
+    }
+
+    if to >= step_to - @slack, do: check(limit), else: {:continue, limit}
+  end
+
+  # When the step it's at starts and ends, in milliseconds into the run.
+  def window(%__MODULE__{} = limit), do: window(limit, limit.index)
+
+  # Holds that leave this little of their own aren't profiled.
+  def profile_for(%__MODULE__{hold: hold}, wanted) do
+    duration = min(wanted, hold - 2_000)
+    if duration >= 1_000, do: duration
+  end
+
   defp check(limit) do
     {from, to} = window(limit, limit.index)
-    summary = Metrics.summary(limit.rows, to - from)
+    # Rates are over the seconds it was judged by.
+    summary = Metrics.summary(limit.rows, max(to - from - limit.profiled * 1_000, 1_000))
     thresholds = Thresholds.evaluate(limit.thresholds, summary.metrics)
 
     step = %{
@@ -143,7 +169,8 @@ defmodule Stampede.Limit do
       pool_size: limit.pool_size,
       database_waits: limit.database_waits,
       database_seconds: limit.database_seconds,
-      database_settings: limit.database_settings
+      database_settings: limit.database_settings,
+      profiled: limit.profiled
     }
 
     limit = %{
@@ -155,7 +182,8 @@ defmodule Stampede.Limit do
         server_busy: 0.0,
         pool_wait: 0.0,
         database_waits: %{},
-        database_seconds: 0
+        database_seconds: 0,
+        profiled: 0
     }
 
     if step.passed? and limit.index < length(limit.targets),
