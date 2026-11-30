@@ -1,3 +1,6 @@
+# What the test channel pushed to its subscribers, by topic.
+:ets.new(:stampede_test_pushes, [:named_table, :public, :set, write_concurrency: true])
+
 {:ok, _pid} =
   Supervisor.start_link(
     [

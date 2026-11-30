@@ -35,6 +35,26 @@ defmodule Stampede.DistributedTest do
     assert [%{vus: 4} | _rest] = result.timeline
   end
 
+  test "checks tracked messages between VUs on different nodes", %{peer: peer} do
+    result =
+      Stampede.run(Stampede.Test.TrackedChat,
+        vus: 4,
+        duration: 1_500,
+        graceful_stop: 10_000,
+        nodes: [node(), peer]
+      )
+
+    assert result.errors == []
+    assert result.metrics["on.#{node()}"].count > 0
+    assert result.metrics["on.#{peer}"].count > 0
+
+    received = result.metrics["delivery.received"].count
+    assert received > 0
+    assert result.metrics["delivery.latency"].count == received
+    refute Map.has_key?(result.metrics, "delivery.lost")
+    refute Map.has_key?(result.metrics, "delivery.missed")
+  end
+
   test "splits rates between nodes", %{peer: peer} do
     result = Stampede.run(Arriving, rate: 40, duration: 1_000, nodes: [node(), peer])
 

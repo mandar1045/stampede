@@ -46,11 +46,56 @@ end
 defmodule Stampede.TestChannel do
   use Phoenix.Channel, log_join: false, log_handle_in: false
 
-  @impl true
-  def join("room:private", _payload, _socket), do: {:error, %{reason: "unauthorized"}}
-  def join("room:" <> _name, payload, socket), do: {:ok, %{joined: true, echo: payload}, socket}
+  # "lossy" broadcasts skip every n-th tracked message for subscribers that
+  # joined with "drop_every", to test the delivery check.
+  intercept(["lossy"])
 
   @impl true
+  def join("room:private", _payload, _socket), do: {:error, %{reason: "unauthorized"}}
+
+  def join("room:" <> _name, %{"refuse" => true}, _socket), do: {:error, %{reason: "refused"}}
+
+  def join("room:" <> _name, %{"slow" => ms}, socket) do
+    Process.sleep(ms)
+    {:ok, socket}
+  end
+
+  def join("room:" <> _name, payload, socket) do
+    {:ok, %{joined: true, echo: payload}, assign(socket, :drop_every, payload["drop_every"])}
+  end
+
+  @impl true
+  def handle_out("lossy", payload, socket) do
+    %{"_stampede" => [_sender, seq, _sent_at]} = payload
+    every = socket.assigns.drop_every
+
+    if every == nil or rem(seq, every) != 0 do
+      push(socket, "lossy", payload)
+      # Counted on the server, to check the delivery check against.
+      :ets.update_counter(:stampede_test_pushes, socket.topic, 1, {socket.topic, 0})
+    end
+
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_in("lossy", payload, socket) do
+    broadcast!(socket, "lossy", payload)
+    {:noreply, socket}
+  end
+
+  def handle_in("twice", payload, socket) do
+    broadcast!(socket, "shout", payload)
+    broadcast!(socket, "shout", payload)
+    {:noreply, socket}
+  end
+
+  # Ends the connection from the server side, as a crashed node would.
+  def handle_in("drop_me", _payload, socket) do
+    Process.exit(socket.transport_pid, :kill)
+    {:noreply, socket}
+  end
+
   def handle_in("ping", payload, socket), do: {:reply, {:ok, %{pong: payload}}, socket}
   def handle_in("fail", _payload, socket), do: {:reply, {:error, %{reason: "failed"}}, socket}
   def handle_in("silent", _payload, socket), do: {:noreply, socket}

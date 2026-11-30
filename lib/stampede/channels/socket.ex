@@ -4,7 +4,7 @@ defmodule Stampede.Channels.Socket do
   use GenServer
 
   alias Stampede.Channels.Message
-  alias Stampede.Metrics
+  alias Stampede.{Delivery, Metrics}
   alias Stampede.WebSocket.Connection
 
   @inbox_limit 1_000
@@ -22,16 +22,23 @@ defmodule Stampede.Channels.Socket do
     :heartbeat_interval,
     :heartbeat_ref,
     :keep,
+    :owner,
+    :sender,
     next_ref: 0,
     joins: %{},
     pending: %{},
     waiters: [],
     inbox: :queue.new(),
-    inbox_size: 0
+    inbox_size: 0,
+    # Tracked messages heard on each joined topic, by sender, and those of
+    # topics lost with a dropped connection or channel, with when, until the
+    # topic is joined again.
+    heard: %{},
+    parked: %{}
   ]
 
   def start_link(uri, path, serializer, opts) do
-    GenServer.start_link(__MODULE__, {uri, path, serializer, opts, Metrics.current()},
+    GenServer.start_link(__MODULE__, {uri, path, serializer, opts, Metrics.current(), self()},
       hibernate_after: @hibernate_after
     )
   end
@@ -46,7 +53,7 @@ defmodule Stampede.Channels.Socket do
   end
 
   @impl true
-  def init({uri, path, serializer, opts, metrics}) do
+  def init({uri, path, serializer, opts, metrics, owner}) do
     started_at = System.monotonic_time()
 
     case Connection.connect(uri, path, opts) do
@@ -60,8 +67,15 @@ defmodule Stampede.Channels.Socket do
           serializer: serializer,
           metrics: metrics,
           heartbeat_interval: opts[:heartbeat_interval],
-          keep: opts[:keep]
+          keep: opts[:keep],
+          owner: owner
         }
+
+        state =
+          case opts[:handover] do
+            nil -> %{state | sender: Delivery.new_sender()}
+            handover -> %{state | sender: handover.sender, parked: handover.parked}
+          end
 
         case handle_frames(frames, state) do
           {:ok, state} -> {:ok, schedule_heartbeat(state)}
@@ -78,11 +92,24 @@ defmodule Stampede.Channels.Socket do
   def handle_call({:join, topic, payload, opts}, from, state) do
     {ref, state} = next_ref(state)
     message = %Message{join_ref: ref, ref: ref, topic: topic, event: "phx_join", payload: payload}
-    send_request(state, message, from, :join, opts)
+
+    # The topic's messages may arrive before the join's reply, so what was
+    # heard before a drop is back in place before the join goes out.
+    {dropped_at, state} =
+      case Map.pop(state.parked, topic) do
+        {nil, _parked} ->
+          {nil, state}
+
+        {{heard, dropped_at}, parked} ->
+          {dropped_at, %{state | heard: Map.put(state.heard, topic, heard), parked: parked}}
+      end
+
+    send_request(state, message, from, :join, Keyword.put(opts, :dropped_at, dropped_at))
   end
 
   def handle_call({:push, topic, event, payload, opts}, from, state) do
     {ref, state} = next_ref(state)
+    {payload, sender} = stamp(state, topic, payload, opts[:track])
 
     message = %Message{
       join_ref: state.joins[topic],
@@ -92,11 +119,17 @@ defmodule Stampede.Channels.Socket do
       payload: payload
     }
 
-    send_request(state, message, from, :push, opts)
+    send_request(state, message, from, :push, Keyword.put(opts, :sender, sender))
   end
 
   def handle_call({:leave, topic, opts}, from, state) do
     {ref, state} = next_ref(state)
+    # A VU that leaves on purpose isn't owed the topic's messages any more.
+    state = %{
+      state
+      | heard: Map.delete(state.heard, topic),
+        parked: Map.delete(state.parked, topic)
+    }
 
     message = %Message{
       join_ref: state.joins[topic],
@@ -121,13 +154,21 @@ defmodule Stampede.Channels.Socket do
   end
 
   def handle_call(:close, _from, state) do
+    # Topics still waiting to be joined again after a drop are still owed,
+    # such as when the rejoin failed and the iteration gave up: the VU's next
+    # socket picks them up. The topics it's in, it leaves on purpose.
+    if state.metrics && map_size(state.parked) > 0 do
+      Delivery.hand_over(state.owner, %{sender: state.sender, parked: state.parked})
+    end
+
     _ = send_frame(state, {:close, 1000, ""})
     Mint.HTTP.close(state.conn)
     {:stop, :normal, :ok, state}
   end
 
-  def handle_call({:cast, topic, event, payload}, from, state) do
+  def handle_call({:cast, topic, event, payload, opts}, from, state) do
     {ref, state} = next_ref(state)
+    {payload, sender} = stamp(state, topic, payload, opts[:track])
 
     message = %Message{
       join_ref: state.joins[topic],
@@ -139,7 +180,7 @@ defmodule Stampede.Channels.Socket do
 
     case send_message(state, message) do
       {:ok, state} ->
-        {:reply, :ok, state}
+        {:reply, :ok, %{state | sender: sender}}
 
       {:error, state, reason} ->
         GenServer.reply(from, :ok)
@@ -159,7 +200,7 @@ defmodule Stampede.Channels.Socket do
       {request, pending} ->
         count_error(state, request.metric)
         GenServer.reply(request.from, {:error, :timeout})
-        {:noreply, %{state | pending: pending}}
+        {:noreply, rejoin_failed(%{state | pending: pending}, request)}
     end
   end
 
@@ -245,33 +286,99 @@ defmodule Stampede.Channels.Socket do
     {ended, pending} =
       Map.split_with(state.pending, fn {_ref, request} -> request.join_ref == join_ref end)
 
-    for {_ref, request} <- ended do
-      cancel_timer(request.timer)
+    state =
+      Enum.reduce(ended, state, fn {_ref, request}, state ->
+        cancel_timer(request.timer)
 
-      case {event, request.kind} do
-        {"phx_close", :leave} ->
-          record_time(state, request.metric, request.started_at)
-          GenServer.reply(request.from, {:ok, %{}})
+        case {event, request.kind} do
+          {"phx_close", :leave} ->
+            record_time(state, request.metric, request.started_at)
+            GenServer.reply(request.from, {:ok, %{}})
+            state
 
-        {"phx_close", _kind} ->
-          count_error(state, request.metric)
-          GenServer.reply(request.from, {:error, :channel_closed})
+          {"phx_close", _kind} ->
+            count_error(state, request.metric)
+            GenServer.reply(request.from, {:error, :channel_closed})
+            rejoin_failed(state, request)
 
-        {"phx_error", _kind} ->
-          count_error(state, request.metric)
-          GenServer.reply(request.from, {:error, :channel_crashed})
-      end
+          {"phx_error", _kind} ->
+            count_error(state, request.metric)
+            GenServer.reply(request.from, {:error, :channel_crashed})
+            rejoin_failed(state, request)
+        end
+      end)
+
+    if state.joins[topic] == join_ref do
+      park(%{state | pending: pending, joins: Map.delete(state.joins, topic)}, [topic])
+    else
+      %{state | pending: pending}
     end
-
-    joins =
-      if state.joins[topic] == join_ref, do: Map.delete(state.joins, topic), else: state.joins
-
-    %{state | pending: pending, joins: joins}
   end
 
   defp handle_message(message, state) do
     Metrics.increment(state.metrics, "channel.messages")
-    deliver(message, state)
+    deliver(message, track_delivery(message, state))
+  end
+
+  defp track_delivery(_message, %{metrics: nil} = state), do: state
+
+  defp track_delivery(%Message{topic: topic, payload: payload}, state) do
+    case Delivery.marker(payload) do
+      {:ok, sender, seq, sent_at} ->
+        by_sender = Map.get(state.heard, topic, %{})
+        {heard, counts} = Delivery.observe(by_sender[sender], seq)
+
+        for {name, amount} <- counts, do: Metrics.increment(state.metrics, name, amount)
+
+        if not List.keymember?(counts, "delivery.duplicates", 0) do
+          Metrics.record(state.metrics, "delivery.latency", Delivery.latency(sent_at))
+        end
+
+        %{state | heard: Map.put(state.heard, topic, Map.put(by_sender, sender, heard))}
+
+      :error ->
+        state
+    end
+  end
+
+  defp stamp(state, topic, payload, true), do: Delivery.stamp(state.sender, topic, payload)
+  defp stamp(state, _topic, payload, _track), do: {payload, state.sender}
+
+  # Topics lost to a dropped connection, or closed by the server, keep what
+  # was heard on them, so that the next join sees what went missing.
+  # A joined topic that heard nothing yet is parked too, so its rejoin is
+  # still timed.
+  defp park(state, topics, dropped_at \\ %{}) do
+    now = System.monotonic_time()
+
+    parked =
+      Enum.reduce(topics, state.parked, fn topic, parked ->
+        by_sender = Map.get(state.heard, topic, %{})
+        at = Map.get(dropped_at, topic, now)
+        Map.put(parked, topic, {Delivery.resume(by_sender), at})
+      end)
+
+    %{state | heard: Map.drop(state.heard, topics), parked: parked}
+  end
+
+  defp hand_over(%{metrics: nil}), do: :ok
+
+  defp hand_over(state) do
+    # A rejoin still waiting for its reply keeps the time of the first drop.
+    dropped_at =
+      for {_ref, %{kind: :join, dropped_at: at} = request} <- state.pending,
+          at != nil,
+          into: %{},
+          do: {request.topic, at}
+
+    topics = Enum.uniq(Map.keys(state.heard) ++ Map.keys(state.joins) ++ Map.keys(dropped_at))
+    %{parked: parked} = park(state, topics, dropped_at)
+
+    if map_size(parked) > 0 or map_size(state.sender.seqs) > 0 do
+      Delivery.hand_over(state.owner, %{sender: state.sender, parked: parked})
+    end
+
+    :ok
   end
 
   defp send_request(state, message, from, kind, opts) do
@@ -286,16 +393,19 @@ defmodule Stampede.Channels.Socket do
           join_ref: message.join_ref,
           from: from,
           metric: opts[:metric],
+          dropped_at: opts[:dropped_at],
           started_at: started_at,
           timer: start_timer({:reply_timeout, message.ref}, opts[:timeout])
         }
 
+        state = %{state | sender: Keyword.get(opts, :sender, state.sender)}
         {:noreply, %{state | pending: Map.put(state.pending, message.ref, request)}}
 
       {:error, state, reason} ->
         count_error(state, opts[:metric])
         GenServer.reply(from, {:error, {:closed, reason}})
-        disconnect(state, reason)
+        request = %{kind: kind, topic: message.topic, dropped_at: opts[:dropped_at]}
+        disconnect(rejoin_failed(state, request), reason)
 
       {:raise, exception} ->
         {:reply, {:raise, exception}, state}
@@ -319,15 +429,27 @@ defmodule Stampede.Channels.Socket do
   defp reply_result(%{"response" => response}), do: {:error, response}
   defp reply_result(payload), do: {:error, payload}
 
-  defp track_join(state, %{kind: :join, topic: topic, ref: ref}, {:ok, _response}) do
+  defp track_join(state, %{kind: :join, topic: topic, ref: ref} = request, {:ok, _response}) do
+    if request.dropped_at, do: record_time(state, "channel.rejoin", request.dropped_at)
     %{state | joins: Map.put(state.joins, topic, ref)}
   end
 
-  defp track_join(state, %{kind: kind, topic: topic}, _result) when kind in [:join, :leave] do
-    %{state | joins: Map.delete(state.joins, topic)}
+  defp track_join(state, %{kind: kind, topic: topic} = request, _result)
+       when kind in [:join, :leave] do
+    rejoin_failed(%{state | joins: Map.delete(state.joins, topic)}, request)
   end
 
   defp track_join(state, _request, _result), do: state
+
+  # A rejoin that failed, however it did, is still owed, with the time of the
+  # first drop, until a join of the topic works.
+  defp rejoin_failed(state, %{kind: :join, topic: topic, dropped_at: dropped_at})
+       when dropped_at != nil do
+    {by_sender, heard} = Map.pop(state.heard, topic, %{})
+    %{state | heard: heard, parked: Map.put(state.parked, topic, {by_sender, dropped_at})}
+  end
+
+  defp rejoin_failed(state, _request), do: state
 
   defp deliver(message, state) do
     case Enum.split_while(state.waiters, &(not waiting_for?(&1, message))) do
@@ -386,6 +508,8 @@ defmodule Stampede.Channels.Socket do
 
   defp disconnect(state, reason) do
     Metrics.increment(state.metrics, "ws.disconnects")
+    # Before the replies below, so the VU's next socket finds it.
+    hand_over(state)
 
     for {_ref, request} <- state.pending do
       count_error(state, request.metric)

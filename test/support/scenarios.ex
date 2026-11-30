@@ -148,3 +148,32 @@ defmodule Stampede.Test.Spread do
     Process.sleep(20)
   end
 end
+
+# Every VU joins one room and sends tracked messages, so every VU checks it
+# hears every other VU's messages.
+defmodule Stampede.Test.TrackedChat do
+  use Stampede.Scenario
+
+  @impl true
+  def options, do: [vus: 4, duration: 1_000]
+
+  # On the node that runs the test server, as VUs may run on others.
+  @impl true
+  def setup(_opts), do: Stampede.TestEndpoint.socket_url()
+
+  @impl true
+  def run(vu) do
+    Stampede.increment("on.#{node()}")
+    {:ok, socket} = Stampede.Channels.connect(vu.data)
+    {:ok, _reply} = Stampede.Channels.join(socket, "room:tracked-chat")
+
+    for _ <- 1..5 do
+      :ok =
+        Stampede.Channels.cast(socket, "room:tracked-chat", "shout", %{body: "hi"}, track: true)
+
+      Process.sleep(20)
+    end
+
+    Process.sleep(50)
+  end
+end

@@ -61,4 +61,44 @@ defmodule Stampede.GuidesTest do
     assert result.metrics["presence.seen"].count >= 5
     assert result.metrics["channel.messages"].count > result.metrics["presence.seen"].count
   end
+
+  defmodule Chat do
+    use Stampede.Scenario
+
+    @impl true
+    def run(vu) do
+      room = "room:guide-chat-#{rem(vu.id, 2)}"
+      url = Stampede.TestEndpoint.socket_url()
+
+      {:ok, socket} = Stampede.Channels.connect(url, keep: &(&1["from"] == vu.id))
+      {:ok, _reply} = Stampede.Channels.join(socket, room)
+
+      for _ <- 1..3 do
+        Process.sleep(Enum.random(30..60))
+        message = %{from: vu.id, body: "hello"}
+        :ok = Stampede.Channels.cast(socket, room, "shout", message, track: true)
+
+        {:ok, _} =
+          Stampede.Channels.await(socket, room, "shout", match: &(&1["from"] == vu.id))
+      end
+    end
+  end
+
+  test "Checking every message arrived" do
+    result =
+      Stampede.run(Chat,
+        vus: 10,
+        duration: 1_500,
+        graceful_stop: 10_000,
+        thresholds: [
+          {"delivery.lost", count: 0},
+          {"delivery.latency", p95: 250},
+          {"iteration.errors", count: 0}
+        ]
+      )
+
+    assert result.passed?
+    assert result.metrics["delivery.received"].count > 0
+    refute Map.has_key?(result.metrics, "channel.messages.dropped")
+  end
 end

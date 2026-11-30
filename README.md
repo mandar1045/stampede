@@ -172,6 +172,32 @@ The agent costs a little, about 6 points of CPU in the 600,000 run, and its
 code is removed when the test ends. The
 [guide](https://stampede.hexdocs.pm/probe.html) covers real deployments.
 
+## Check every message arrived
+
+Fast isn't enough for a chat: every message has to reach everyone. Add
+`track: true` to a push or cast, and every VU that gets it checks that each
+sender's messages arrive once and in order, with nothing to change on the VUs
+that receive them:
+
+```elixir
+:ok = Stampede.Channels.cast(socket, room, "shout", %{body: "hello"}, track: true)
+```
+
+Here are 2,000 users in 20 rooms of a fresh Phoenix app on my laptop. I killed
+the app with `kill -9` a minute in and started it again 5 seconds later:
+
+```
+  delivery
+    5,188,582 tracked messages received: 0 lost, 7,787 missed while disconnected, rejoined in 10.33s at p95, 0 duplicates, 0 out of order
+```
+
+Everyone who stayed connected got every message. All 1,993 users who were
+cut off came back, in 10.33 seconds at p95, and the 7,787 messages sent while
+they were away are counted, so you see what a restart costs your users.
+`{"delivery.lost", count: 0}` as a threshold fails the run if one goes
+missing. The [guide](https://stampede.hexdocs.pm/delivery.html) has the
+whole scenario.
+
 ## Record a session
 
 Writing a LiveView scenario by hand means looking up event names and form
@@ -434,6 +460,7 @@ and check, and for each second of a run.
 
   * [Pages behind a login](https://stampede.hexdocs.pm/login.html)
   * [Phoenix Presence](https://stampede.hexdocs.pm/presence.html)
+  * [Checking every message arrived](https://stampede.hexdocs.pm/delivery.html)
   * [GraphQL subscriptions with Absinthe](https://stampede.hexdocs.pm/absinthe.html)
   * [Load tests in CI](https://stampede.hexdocs.pm/ci.html)
   * [Spreading the load over machines](https://stampede.hexdocs.pm/distributed.html)

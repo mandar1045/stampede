@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+  * Checking every message arrived. A `Stampede.Channels.push/5` or
+    `cast/5` with `track: true` carries a marker, and every VU that gets it
+    checks that each sender's messages reach it once and in order. Runs
+    count `delivery.received`, `delivery.lost`, `delivery.missed` (sent while
+    a VU's connection was down), `delivery.duplicates` and
+    `delivery.reordered`, and time `delivery.latency`. The summary says how
+    many were lost and missed even when it's none. See the "Checking every
+    message arrived" guide
+  * `channel.rejoin`: when a VU's connection drops, the time until it joins
+    the same topic again
+  * `Stampede.Channels.cast/5` takes options
+  * Compiling Stampede in an app without Kino no longer warns about the
+    Livebook smart cell on Elixir 1.20
   * `--probe` reads Postgres's main settings when the run starts, such as
     `shared_buffers`, `random_page_cost` and `max_connections`, and says
     which are still Postgres's defaults. They're in the summary, the HTML
