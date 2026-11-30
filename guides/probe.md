@@ -47,16 +47,29 @@ sure that's what you want.
 While the run lasts, a small agent runs on the app's node:
 
   * Stampede loads the agent's code onto the node, and removes it afterwards.
-  * It turns on the VM's scheduler statistics, and attaches telemetry handlers
-    for Phoenix, LiveView and any Ecto repos it finds.
-  * Every second, it reads the node's numbers. Every 10 seconds, it looks for
-    long message queues.
+    If the app has Stampede as a dependency, in another version, the agent's
+    code is loaded over it for the run, and the app's put back after.
+  * It turns on the VM's scheduler statistics and its microstate accounting,
+    and attaches telemetry handlers for Phoenix, LiveView and any Ecto repos
+    it finds.
+  * It raises the depth of the VM's stack traces from 8 to 40, so a profile
+    reaches back to your own code, and puts it back after. Exceptions raised
+    meanwhile carry longer stack traces.
+  * Every second, it reads the node's numbers. Every 5 seconds, it looks at
+    the processes, for which kinds did the work and for long message queues.
+  * When asked to profile, it samples the stacks of the 30 busiest processes
+    for a few seconds.
 
 If the load test crashes or the network goes away, the agent stops by itself.
 
-Watching costs a little. Against one Phoenix server holding hundreds of
-thousands of connections, the server's CPU was about 6 points higher with the
-probe on. If you need the exact maximum, run it once without.
+Watching costs a little. On a Phoenix app making 21,000 queries a second, the
+app's CPU was 1.2% higher with the probe on, and 5% higher during a profile,
+at the same load. Run flat out, it served 6% fewer requests a second with the
+probe on, as the probe times every query, and that app makes 21 a request.
+Against one Phoenix server holding hundreds of thousands of connections, the
+server's CPU was about 6 points higher. If you need the exact maximum, run it
+once without. The numbers are in
+[the bench](https://github.com/mandar1045/stampede/tree/main/bench/inside).
 
 ## What you get
 
@@ -82,6 +95,108 @@ They work like any other metric, so you can set thresholds on them:
 ```elixir
 thresholds: [{"server.ecto.queue", p95: 50}]
 ```
+
+## Where the time goes
+
+The summary also says what the app's schedulers spent their time on, and
+which kinds of process did the work. This is a Phoenix app serving a JSON
+feed, with 160 VUs asking for it in a loop:
+
+```
+    scheduler time: 26% running code, 5% garbage collecting, 5% in ports, 1% checking I/O, 9% other, mostly spinning while waiting for work, 54% sleeping
+    work by kind of process: 98% Bandit.DelegatingHandler.init/1 (160 processes), 2% DBConnection.ConnectionPool.init/1 (2 processes)
+```
+
+The scheduler time comes from the VM's microstate accounting, every second.
+"Other" is mostly schedulers spinning while they wait for work, which a busy
+node stops doing. The work is the reductions each process used, by what the
+process is: its registered name, or the function it started as. Phoenix
+starts a channel's process as its channel's `join/3`, and a LiveView's as its
+`mount/3`, so `MyAppWeb.RoomChannel.join/3` is every process of that channel.
+Past 20,000 processes, it's from the named ones and a sample of the rest.
+
+To see which functions that work went to, profile the app:
+
+```console
+$ mix stampede.run loadtest/feed.exs --probe app@127.0.0.1 --profile
+```
+
+`--profile` samples the busiest processes' stacks for 5 seconds halfway
+through the run. `--profile-at 30s,2m` picks the times, and `--profile-for`
+the length. A `--find-limit` run profiles the end of every step without being
+asked, and judges the step without those seconds, as profiling costs the app
+some CPU. `--no-profile` turns it off. The summary then says where the
+busiest processes were:
+
+```
+    where the busiest processes were, from 8 profiles, 2,637 samples of up to 30 processes:
+       46%  :erlang.port_command/3, called from anonymous fn/1 in PostappWeb.FeedController.index/2 (lib/postapp_web/controllers/feed_controller.ex:16)
+       24%  :erlang.port_control/3, called from anonymous fn/1 in PostappWeb.FeedController.index/2 (lib/postapp_web/controllers/feed_controller.ex:16)
+        8%  :logger_h_common.log/2, called from PostappWeb.FeedController.action/2 (lib/postapp_web/controllers/feed_controller.ex:1)
+```
+
+Each share is of the busiest processes' work, in reductions, by the function
+they were in. When that's Erlang's or Elixir's own, or a dependency's, it
+says which of your functions called it, and on which line. Here, the work was
+writing to the socket to Postgres, from line 16 of the controller. The HTML
+report adds the full table, with each function's share along with what it
+called, and a flame graph, with your code, your dependencies and Erlang and
+Elixir in their own colors.
+
+A sample only counts when the process was running, as one waiting for a
+message says nothing about where the time goes. Each counts as much as the
+work the process did since the one before, and samples from a line where any
+of them was seen waiting don't count, as a process that just got its message
+is still there. It looks at each process every 10 milliseconds, so short
+calls are often missed, and a function that runs for a while is not.
+
+## Your queries
+
+With an Ecto repo, every query is timed by its SQL, with its parameters left
+out. Values written into the SQL itself become `?`. The summary lists the ones
+that took the most time in all, and how many times each ran per request:
+
+```
+    queries that took the most time:
+         4.97ms p95  5,329,209x     20 per request  SELECT c0."id", c0."body", c0."post_id", c0."inserted_at", c0."updated_at" FROM "comments"...
+         5.07ms p95    266,544x    1.0 per request  SELECT p0."id", p0."title", p0."body", p0."inserted_at", p0."updated_at" FROM "posts" AS p...
+```
+
+The HTML report adds which of your functions ran each one, from the stack of
+the process that ran it, sampled now and then. With the `pg_stat_statements`
+extension in your database, it adds Postgres's own mean time and rows per call
+for each query too, which tells the time spent in Postgres from the time spent
+waiting for a connection or in the network:
+
+```sql
+create extension pg_stat_statements;
+```
+
+It needs `shared_preload_libraries = 'pg_stat_statements'` in Postgres's
+settings, which many hosted Postgres services set already.
+
+A `--find-limit` verdict names what stood out at the step that failed: one
+process doing most of the work, the function the busiest processes were in, a
+query that ran five times or more per request, the query that slowed down the
+most since the first step, and the longest message queue. On the feed above:
+
+```
+  limit
+    Held 140 VUs. At 160 VUs, http.request p95 was 110.23ms, over 100.00ms. The busiest
+    processes spent 33% of their work in :erlang.port_command/3, called from anonymous fn/1 in
+    PostappWeb.FeedController.index/2 (lib/postapp_web/controllers/feed_controller.ex:16). The
+    query SELECT c0."id", c0."body", c0."post_id", c0."inserted_at", c0."updated_at" FROM
+    "comments" AS c0 WHERE (c0."post_id" = $..., from anonymous fn/1 in
+    PostappWeb.FeedController.index/2 (lib/postapp_web/controllers/feed_controller.ex:16), ran
+    20 times per request, which is often an N+1: a query for each row, where one query for all
+    of them would do. It went from 871µs to 5.94ms at p95
+```
+
+With the comments loaded in one query, the same feed held 220 VUs.
+
+`mix stampede.compare` shows how the busiest functions' shares and the
+queries' p95 changed between two runs that probed the app, next to the
+timings.
 
 ## Your database
 
@@ -180,6 +295,10 @@ which process falls behind first.
 | Postgres mostly running queries, with few waits | The database is out of CPU, or a query needs an index |
 | Postgres settings marked `(default)` on a big machine | Postgres is only using a small part of it. Size `shared_buffers`, `effective_cache_size` and `max_wal_size` for the machine, and set `random_page_cost` for an SSD |
 | The app's own timings are fast, but the load test's are slow | The time is going somewhere else, such as the network, a proxy, or the load test itself |
+| One process did most of the work | Everything goes through it, and a process runs on one scheduler at a time. Split its work, or keep less in it |
+| A query runs many times per request | An N+1. Preload, or load them all in one query |
+| Ecto's time for a query is far above Postgres's own | The query waited for a pool connection, or the network |
+| Schedulers mostly "other" and sleeping, with little code running | The node isn't busy. The limit is elsewhere, such as a pool, a process or the database |
 
 When a `--find-limit` step fails, its verdict says if the server's schedulers
 ran out, if the server went down, or if the database pool or Postgres was the
