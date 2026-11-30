@@ -178,6 +178,11 @@ defmodule Stampede.ProbeTest do
     {:ok, conn} = Postgrex.start_link(Stampede.TestPostgres.opts())
     Postgrex.query!(conn, "create extension if not exists pg_stat_statements", [])
 
+    # It can be created anywhere, but only read where Postgres preloads it,
+    # which a Postgres in GitHub Actions doesn't.
+    statements? =
+      match?({:ok, _}, Postgrex.query(conn, "select 1 from pg_stat_statements limit 1", []))
+
     result =
       Stampede.run(Reading,
         probe: node(),
@@ -188,6 +193,16 @@ defmodule Stampede.ProbeTest do
     assert [query] =
              Enum.filter(result.server.queries, &(&1.query == "select pg_sleep(?), $1::int as n"))
 
+    refute String.contains?(query[:caller] || "", "Stampede.Probe")
+
+    if not statements? do
+      assert query[:postgres] == nil
+    else
+      assert_statements(query, result)
+    end
+  end
+
+  defp assert_statements(query, result) do
     assert %{postgres: %{calls: calls, mean: mean, rows: 1.0}} = query
     # A VU stopped at the end of the run may have run its query without timing it.
     assert (calls - query.count) in 0..2

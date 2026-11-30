@@ -120,9 +120,13 @@ defmodule Stampede.BaselineTest do
     file = Path.join(dir, "base.json")
     File.write!(file, ["[", Reporter.to_json(base), "]"])
 
-    same = Stampede.run(Sleeping, vus: 2, duration: 400, repeat: 2, baseline: file)
+    # Unchanged, it may come out "maybe" on a busy machine, never slower.
+    same =
+      Stampede.run(Sleeping, vus: 2, duration: 400, repeat: 2, baseline: file, regression: 100)
+
     assert %{file: ^file, passed?: true, checks: checks} = same.baseline
-    assert Enum.any?(checks, &(&1.metric == "work" and &1.status == "pass"))
+    assert Enum.any?(checks, &(&1.metric == "work" and &1.status in ["pass", "maybe_slower"]))
+    refute Enum.any?(checks, &(&1.status == "slower"))
 
     :persistent_term.put({Sleeping, :ms}, 30)
 

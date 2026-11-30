@@ -56,6 +56,10 @@ defmodule Stampede.Probe.Queries do
 
   defp own?(table, {module, _function, _arity, _location}, own) do
     case :ets.lookup(table, {:own, module}) do
+      # The probe's own frames are on the stack too, as it's asking.
+      _any when module in [__MODULE__, Stampede.Probe.Agent] ->
+        false
+
       [{_key, own?}] ->
         own?
 
