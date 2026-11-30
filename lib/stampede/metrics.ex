@@ -11,6 +11,12 @@ defmodule Stampede.Metrics do
 
   @key {__MODULE__, :table}
 
+  # Every count is kept in a row per scheduler, which the rows add back up.
+  # Thousands of processes adding to the same row at once wait on its lock,
+  # which costs each update about 5µs on 12 cores, where a row of its own
+  # costs about 50ns.
+  @shard :"$shard"
+
   def new do
     :ets.new(__MODULE__, [:set, :public, write_concurrency: true, decentralized_counters: true])
   end
@@ -31,6 +37,14 @@ defmodule Stampede.Metrics do
     update(table, {:timing, name, bucket(microseconds)}, 1)
     update(table, {:sum, name}, microseconds)
     :telemetry.execute([:stampede, :timing], %{duration: duration}, %{name: name})
+  end
+
+  # The same, without the telemetry event, for the probe's agent, which
+  # records inside the app's own work, where no one listens for it.
+  def record_quietly(table, name, duration) do
+    microseconds = System.convert_time_unit(duration, :native, :microsecond)
+    update(table, {:timing, name, bucket(microseconds)}, 1)
+    update(table, {:sum, name}, microseconds)
   end
 
   def increment(table, name, amount \\ 1)
@@ -66,11 +80,26 @@ defmodule Stampede.Metrics do
     ArgumentError -> :ok
   end
 
-  def rows(table), do: :ets.tab2list(table)
+  def rows(table), do: table |> :ets.tab2list() |> unshard()
 
   # The counts in `table`, to compare with an earlier snapshot.
   def snapshot(table) do
-    for {key, value} <- :ets.tab2list(table), is_integer(value), into: %{}, do: {key, value}
+    for {key, value} <- rows(table), is_integer(value), into: %{}, do: {key, value}
+  end
+
+  # Adds the rows of each scheduler up. Rows kept another way are left as
+  # they are.
+  def unshard(rows) do
+    {counts, others} =
+      Enum.reduce(rows, {%{}, []}, fn
+        {{@shard, key, _scheduler}, value}, {counts, others} ->
+          {Map.update(counts, key, value, &(&1 + value)), others}
+
+        row, {counts, others} ->
+          {counts, [row | others]}
+      end)
+
+    Map.to_list(counts) ++ others
   end
 
   def delta(current, previous) do
@@ -206,6 +235,7 @@ defmodule Stampede.Metrics do
   defp error_key(kind, _reason), do: kind
 
   defp update(table, key, amount) do
+    key = {@shard, key, :erlang.system_info(:scheduler_id)}
     :ets.update_counter(table, key, amount, {key, 0})
     :ok
   rescue
