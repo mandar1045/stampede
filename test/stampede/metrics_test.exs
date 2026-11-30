@@ -150,4 +150,25 @@ defmodule Stampede.MetricsTest do
     assert Metrics.record(table, "latency", 10) == :ok
     assert Metrics.increment(table, "errors") == :ok
   end
+
+  test "adds up counts from many processes at once, kept a row per scheduler" do
+    table = Metrics.new()
+
+    1..100
+    |> Enum.map(fn _ ->
+      Task.async(fn ->
+        for _ <- 1..1_000 do
+          Metrics.increment(table, "messages")
+          Metrics.record(table, "latency", System.convert_time_unit(2, :millisecond, :native))
+        end
+      end)
+    end)
+    |> Task.await_many()
+
+    rows = Metrics.rows(table)
+    assert Metrics.count(rows, "messages") == 100_000
+    assert Metrics.count(rows, "latency") == 100_000
+    assert %{metrics: %{"latency" => %{count: 100_000, mean: 2.0}}} = Metrics.summary(rows, 1_000)
+    assert Metrics.snapshot(table)[{:counter, "messages"}] == 100_000
+  end
 end

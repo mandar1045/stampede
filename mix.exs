@@ -59,6 +59,7 @@ defmodule Stampede.MixProject do
         "guides/login.md",
         "guides/presence.md",
         "guides/delivery.md",
+        "guides/chaos.md",
         "guides/absinthe.md",
         "guides/ci.md",
         "guides/distributed.md",
@@ -66,6 +67,7 @@ defmodule Stampede.MixProject do
         "guides/probe.md",
         "guides/prometheus.md",
         "guides/recording.md",
+        "guides/crowd.md",
         "guides/supabase_realtime.md",
         "CHANGELOG.md",
         "CONTRIBUTING.md"
@@ -93,7 +95,7 @@ defmodule Stampede.MixProject do
           Stampede.LiveDashboard,
           Stampede.Kino
         ],
-        Recording: [Stampede.Recorder]
+        Recording: [Stampede.Recorder, Stampede.Crowd]
       ]
     ]
   end

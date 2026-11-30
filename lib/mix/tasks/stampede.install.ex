@@ -19,6 +19,12 @@ defmodule Mix.Tasks.Stampede.Install.Docs do
 
     `mix stampede.gen.scenario` generates scenarios for Phoenix Channels,
     LiveView and plain WebSockets.
+
+    With `--ci`, it also writes `.github/workflows/load.yml`, which load tests
+    every pull request against the branch it goes into, as
+    `mix stampede.gen.ci` does:
+
+        $ mix igniter.install stampede --ci
     """
   end
 end
@@ -39,7 +45,8 @@ if Code.ensure_loaded?(Igniter) do
       %Igniter.Mix.Task.Info{
         group: :stampede,
         example: __MODULE__.Docs.example(),
-        only: [:dev, :test]
+        only: [:dev, :test],
+        schema: [ci: :boolean]
       }
     end
 
@@ -49,6 +56,7 @@ if Code.ensure_loaded?(Igniter) do
 
       igniter
       |> Igniter.create_new_file(@path, Scenario.scenario(:http, module, @path), on_exists: :skip)
+      |> ci(igniter.args.options[:ci])
       |> Igniter.add_notice("""
       Stampede is installed. Run your first load test, and watch it at
       http://127.0.0.1:4040, with:
@@ -59,6 +67,16 @@ if Code.ensure_loaded?(Igniter) do
       mix stampede.gen.scenario. The docs are at https://stampede.hexdocs.pm
       """)
     end
+
+    defp ci(igniter, true) do
+      postgres? =
+        Enum.any?(Mix.Project.config()[:deps] || [], &(elem(&1, 0) in [:postgrex, :ecto_sql]))
+
+      workflow = Mix.Tasks.Stampede.Gen.Ci.workflow(@path, "mix phx.server", postgres?)
+      Igniter.create_new_file(igniter, ".github/workflows/load.yml", workflow, on_exists: :skip)
+    end
+
+    defp ci(igniter, _no), do: igniter
   end
 else
   defmodule Mix.Tasks.Stampede.Install do

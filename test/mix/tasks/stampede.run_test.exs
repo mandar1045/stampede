@@ -112,6 +112,32 @@ defmodule Mix.Tasks.Stampede.RunTest do
     output = capture_io(fn -> Mix.Tasks.Stampede.Run.run(args) end)
 
     assert output =~ ~r/\n  server\n    .* at its busiest: schedulers \d+% busy, /
+    assert output =~ "    scheduler time: "
+  end
+
+  test "profiles the app at the times given", %{tmp_dir: tmp_dir} do
+    path =
+      write_scenario!(tmp_dir, "Profiled", """
+        @impl true
+        def run(_vu), do: Enum.sum(1..20_000)
+      """)
+
+    out = Path.join(tmp_dir, "results.json")
+
+    args =
+      ["--vus", "2", "--duration", "3s", "--probe", to_string(node())] ++
+        ["--profile-at", "500ms", "--profile-for", "1s", "--out", out, path]
+
+    capture_io(fn -> Mix.Tasks.Stampede.Run.run(args) end)
+
+    [result] = out |> File.read!() |> Stampede.Reporter.from_json()
+    assert %{windows: 1, samples: samples} = result.server.profile
+    assert samples > 0
+    assert Enum.count(result.timeline, &Map.get(&1, :profiled?)) in 1..2
+
+    assert_raise Mix.Error, ~r/without --no-profile/, fn ->
+      Mix.Tasks.Stampede.Run.run(["--no-profile", "--profile-at", "1s", path])
+    end
   end
 
   test "raises on invalid arguments", %{tmp_dir: tmp_dir} do
