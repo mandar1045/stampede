@@ -121,7 +121,8 @@ takes.
 
 What each does, exactly:
 
-  * `kill` sends `Process.exit(pid, :kill)`.
+  * `kill` sends `Process.exit(pid, :kill)`, and says when the process was a
+    supervisor, as that's not something that happens by itself. See below.
   * `suspend` calls `:erlang.suspend_process/1`, from a process on the app's
     node that resumes it when the time is up. If that process goes away, the
     VM resumes it too.
@@ -176,7 +177,25 @@ would act on the load test too if it were part of the cluster.
 |---|---|
 | Messages lost during a split, with no errors | Broadcasts only reach the nodes that are connected. Users on either side don't know they're missing messages until something else tells them |
 | A process kill takes channels down with it | The channels were linked to it, as they are to the PubSub's registry. Users have to join again |
-| A process kill takes the whole node down | Its supervisor couldn't restart it in time. In a fresh `phx.new` app, killing `MyApp.PubSub` itself, rather than a partition, did that within 50ms |
+| A process kill takes the whole node down | Its supervisor couldn't start it again. Killing `MyApp.PubSub` did that to two fresh Phoenix apps, within milliseconds. See below |
 | Rejoins slow after a node goes down | The remaining nodes take all its users at once. Size for the load of the node you lose |
 | Missed messages after a rejoin | Users don't get what was sent while they were away. If they need it, the app has to send it again when they join |
 | Not back to before within two minutes | Something didn't recover by itself |
+
+## Killing a supervisor
+
+`MyApp.PubSub` is the name of the PubSub's `Registry`, which is a
+supervisor, and in fresh Phoenix apps on Elixir 1.18 and 1.20, killing it
+took the whole app down, every time, with or without load. Its partitions trap exits, so they outlive it by a millisecond or
+so, and its own supervisor starts it again at once. The new partitions find
+their names still taken, so each restart fails, the supervisors above it
+give up one after another, and the application stops. With
+`Process.exit(pid, :shutdown)` instead, it's started again as it should be.
+
+Supervisors don't die like that by themselves: they stop when their children
+crash too often, after stopping their children. So a `kill` of a supervisor
+says so in the summary, as "killed the supervisor #PID<...>", and what
+followed is probably not something your users would see. To break the PubSub
+as it could break in production, kill one of its partitions,
+`MyApp.PubSub.PIDPartition0`, which takes the channels subscribed through it
+down with it, or kill the channels themselves with `kill_kind`.

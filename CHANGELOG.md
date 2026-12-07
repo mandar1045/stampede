@@ -115,6 +115,15 @@
     too small to go by and how often they were caught waiting, instead of
     showing its shares, naming a hot function from them, or leaving the
     profile out without a word
+  * A chaos action no longer counts as recovered from when the app never
+    came back. Seconds without errors counted as recovered even when the
+    users were only waiting to try again, so an app that was down for good
+    could show "back to before in 5s". Now the main timing has to be done
+    at least half as often as before, too
+  * A chaos `kill` of a supervisor says so, as "killed the supervisor".
+    Killing `MyApp.PubSub` took fresh Phoenix apps down within milliseconds,
+    as its registry's partitions hold on to their names for a moment and
+    every restart fails. The chaos guide says why, and what to kill instead
 
 ## v1.4.0 (2026-11-08)
 

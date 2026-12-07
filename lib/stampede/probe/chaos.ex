@@ -8,15 +8,27 @@ defmodule Stampede.Probe.Chaos do
 
   alias Stampede.Probe.Work
 
-  # Kills a registered process, as `kill -9` would a program.
+  # Kills a registered process, as `kill -9` would a program. It says when
+  # that was a supervisor, as one never dies like that by itself, and the
+  # children it leaves behind can keep it from starting again: a Registry's
+  # partitions hold on to their names for a millisecond or so, every restart
+  # fails, and that goes all the way up to the app.
   def kill(name) do
     case whereis(name) do
       nil ->
         {:error, "#{inspect(name)} wasn't running"}
 
       pid ->
+        what = if supervisor?(pid), do: "the supervisor ", else: ""
         Process.exit(pid, :kill)
-        {:ok, "killed #{inspect(pid)}"}
+        {:ok, "killed #{what}#{inspect(pid)}"}
+    end
+  end
+
+  defp supervisor?(pid) do
+    case Process.info(pid, :dictionary) do
+      {:dictionary, dictionary} -> match?({:supervisor, _, _}, dictionary[:"$initial_call"])
+      nil -> false
     end
   end
 
