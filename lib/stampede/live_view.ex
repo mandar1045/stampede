@@ -526,12 +526,20 @@ defmodule Stampede.LiveView do
 
   # With max_entries: 1, a new file cancels the previous one, but LiveView
   # only drops it once its upload channel exits. Browsers send phx-change
-  # first, which gives it that time. Here, a second preflight does.
-  defp allow(view, payload, cid, opts) do
-    with {:ok, %{"entries" => tokens, "errors" => errors}}
-         when map_size(tokens) == 0 and map_size(errors) == 0 <-
-           upload_push(view, "allow_upload", payload, cid, opts) do
-      upload_push(view, "allow_upload", payload, cid, opts)
+  # first, which gives it that time. Here, asking again does, a few times,
+  # with a longer pause each time, as on a busy machine the channel can take
+  # longer than one round trip to go.
+  @allow_tries 6
+
+  defp allow(view, payload, cid, opts, tries \\ 1) do
+    case upload_push(view, "allow_upload", payload, cid, opts) do
+      {:ok, %{"entries" => tokens, "errors" => errors}}
+      when map_size(tokens) == 0 and map_size(errors) == 0 and tries < @allow_tries ->
+        if tries > 1, do: Process.sleep(10 * 2 ** (tries - 2))
+        allow(view, payload, cid, opts, tries + 1)
+
+      reply ->
+        reply
     end
   end
 
