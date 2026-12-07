@@ -393,10 +393,24 @@ defmodule Stampede.Reporter do
   defp processes(1), do: "1 process"
   defp processes(count), do: "#{integer(count)} processes"
 
-  defp profile(%{functions: [_ | _]} = profile) do
-    if Stampede.Profile.enough_samples?(profile),
-      do: profile_lines(profile),
-      else: ["    where the busiest processes were: #{profile_size(profile)}, too few to say\n"]
+  # Processes that are each busy for a moment at a time are mostly caught
+  # waiting, and a profile of them says that rather than nothing at all.
+  defp profile(%{functions: _} = profile) do
+    cond do
+      not Stampede.Profile.enough_samples?(profile) ->
+        waiting =
+          if profile.idle > 0, do: ", caught waiting #{integer(profile.idle)} times", else: ""
+
+        [
+          "    where the busiest processes were: #{profile_size(profile)}, too few to say#{waiting}\n"
+        ]
+
+      profile.functions == [] ->
+        []
+
+      true ->
+        profile_lines(profile)
+    end
   end
 
   defp profile(_none), do: []

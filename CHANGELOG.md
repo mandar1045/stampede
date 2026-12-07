@@ -111,8 +111,10 @@
     sample of them, the work by kind of process can no longer add up to more
     than 100%
   * A profile that caught the busy processes running only a handful of
-    times, as happens with a process per connection, says it's too small to
-    go by, instead of showing its shares or naming a hot function from them
+    times, or never, as happens with a process per connection, says it's
+    too small to go by and how often they were caught waiting, instead of
+    showing its shares, naming a hot function from them, or leaving the
+    profile out without a word
 
 ## v1.4.0 (2026-11-08)
 

@@ -339,9 +339,18 @@ defmodule Stampede.ReporterTest do
     summary = Reporter.format(result)
 
     assert summary =~
-             "    where the busiest processes were: 1 profile, 2 samples of up to 50 processes, too few to say\n"
+             "    where the busiest processes were: 1 profile, 2 samples of up to 50 processes, " <>
+               "too few to say, caught waiting 10 times\n"
 
     refute summary =~ "Enum.reduce_range/5"
+
+    # A profile that never caught them running still says so.
+    never = %{inside.profile | samples: 0, idle: 81_720, functions: [], stacks: []}
+    summary = Reporter.format(%{result | server: %{server | profile: never}})
+
+    assert summary =~
+             "    where the busiest processes were: 1 profile, 0 samples of up to 50 processes, " <>
+               "too few to say, caught waiting 81,720 times\n"
   end
 
   test "shows what the schedulers did, which processes did the work, and where" do
