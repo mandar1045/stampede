@@ -20,6 +20,7 @@ defmodule Stampede.TestRouter do
     live "/other", Stampede.TestOtherLive
     live "/redirecting", Stampede.TestRedirectLive
     live "/upload", Stampede.TestUploadLive
+    live "/chat/:room", Stampede.TestChatLive
     get "/plain", Stampede.TestPageController, :plain
     get "/moved", Stampede.TestPageController, :moved
     get "/loop", Stampede.TestPageController, :loop
@@ -208,6 +209,56 @@ defmodule Stampede.TestCounterLive do
 
   @impl true
   def handle_info(:inc, socket), do: {:noreply, update(socket, :count, &(&1 + 1))}
+end
+
+# A chat room in a LiveView. What is said goes to everyone in the room with
+# push_event/3, carrying the delivery marker it came with. A LiveView opened
+# with ?drop_every=n skips every n-th tracked message, and "echo" sends a
+# message back in the reply to the event.
+defmodule Stampede.TestChatLive do
+  use Phoenix.LiveView, log: false
+
+  @impl true
+  def mount(%{"room" => room} = params, _session, socket) do
+    if connected?(socket), do: Phoenix.PubSub.subscribe(Stampede.TestPubSub, "lv_room:" <> room)
+    drop_every = if params["drop_every"], do: String.to_integer(params["drop_every"])
+    {:ok, assign(socket, room: room, drop_every: drop_every)}
+  end
+
+  @impl true
+  def render(assigns), do: ~H"<p>room {@room}</p>"
+
+  @impl true
+  def handle_event("say", params, socket) do
+    message = %{"body" => params["body"], "_stampede" => params["_stampede"]}
+
+    Phoenix.PubSub.broadcast(
+      Stampede.TestPubSub,
+      "lv_room:" <> socket.assigns.room,
+      {:said, message}
+    )
+
+    {:noreply, socket}
+  end
+
+  def handle_event("echo", params, socket) do
+    {:noreply, push_event(socket, "said", %{"_stampede" => params["_stampede"]})}
+  end
+
+  @impl true
+  def handle_info({:said, message}, socket) do
+    every = socket.assigns.drop_every
+
+    case Stampede.Delivery.marker(message) do
+      {:ok, _sender, seq, _sent_at} when every != nil and rem(seq, every) == 0 ->
+        {:noreply, socket}
+
+      _marker ->
+        key = "lv_room:" <> socket.assigns.room
+        :ets.update_counter(:stampede_test_pushes, key, 1, {key, 0})
+        {:noreply, push_event(socket, "said", message)}
+    end
+  end
 end
 
 defmodule Stampede.TestOtherLive do

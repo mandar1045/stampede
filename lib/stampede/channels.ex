@@ -210,10 +210,24 @@ defmodule Stampede.Channels do
   end
 
   defp check_trackable!(payload, opts) do
-    if opts[:track] and not is_map(payload) do
-      raise ArgumentError,
-            "track: true needs a map payload, to carry the \"_stampede\" marker, " <>
-              "got: #{inspect(payload)}"
+    case opts[:track] do
+      false ->
+        :ok
+
+      true when is_map(payload) ->
+        :ok
+
+      true ->
+        raise ArgumentError,
+              "track: true needs a map payload, to carry the \"_stampede\" marker, " <>
+                "got: #{inspect(payload)}"
+
+      # A LiveView event, whose value carries the marker.
+      {:live, _stream} ->
+        :ok
+
+      other ->
+        raise ArgumentError, "expected :track to be true or false, got: #{inspect(other)}"
     end
   end
 
