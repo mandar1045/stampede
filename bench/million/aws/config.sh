@@ -24,8 +24,10 @@ RESULTS=${RESULTS:-$HERE/../results}
 
 export AWS_REGION=$REGION AWS_DEFAULT_REGION=$REGION AWS_PAGER=""
 
+# ConnectionAttempts rides out the moments a machine can't be reached, which
+# happen on home connections and once cut runs short halfway.
 SSH_OPTS=(-i "$STATE/key" -o StrictHostKeyChecking=accept-new
-  -o UserKnownHostsFile="$STATE/known_hosts" -o ConnectTimeout=10
+  -o UserKnownHostsFile="$STATE/known_hosts" -o ConnectTimeout=10 -o ConnectionAttempts=10
   -o ServerAliveInterval=30 -o LogLevel=ERROR)
 
 # Runs a command on a machine, in a login shell so that Erlang is on the PATH.

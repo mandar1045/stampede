@@ -19,7 +19,8 @@ hold=${4:-60}
 stampede_args=("${@:5}")
 # NO_PROBE=1 runs without watching the app, to compare what watching costs.
 load_env="PAUSE=${PAUSE:-30-60} ${STEP_RAMP:+STEP_RAMP=$STEP_RAMP} ${LOAD_ENV:-}"
-name="$(date -u +%Y%m%d-%H%M)-$scenario-$vus"
+# LABEL tells runs of the same scenario apart, such as tracked and untracked.
+name="$(date -u +%Y%m%d-%H%M)-$scenario-$vus${LABEL:+-$LABEL}"
 mkdir -p "$RESULTS/$name"
 
 read -r _ _ server_public server_private _ < <(nodes server)
@@ -121,8 +122,23 @@ if [ -n "${PROOF:-}" ]; then
   on "$server_public" 'cat sockets.log' > "$RESULTS/$name/sockets.log"
 else
   # Follows the run, a line every 30 seconds, until its summary is printed.
-  while on "$public" 'pgrep -f "[s]tampede.run" > /dev/null'; do
-    on "$public" 'tail -1 run.log'
+  # ssh exits 255 when it can't reach the machine, which says nothing about
+  # the run: one such blip once ended a run here halfway. So it asks again,
+  # for up to 10 minutes, and only pgrep finding nothing ends the wait.
+  misses=0
+  while :; do
+    status=0
+    on "$public" 'pgrep -f "[s]tampede.run" > /dev/null' || status=$?
+    if [ "$status" = 255 ]; then
+      misses=$((misses + 1))
+      echo "  can't reach $public ($misses), trying again"
+      [ "$misses" -lt 20 ] || break
+    elif [ "$status" != 0 ]; then
+      break
+    else
+      misses=0
+      on "$public" 'tail -1 run.log' || true
+    fi
     sleep 30
   done
 fi
