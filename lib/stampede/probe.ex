@@ -299,9 +299,28 @@ defmodule Stampede.Probe.Agent do
     [:phoenix, :live_view, :handle_event, :stop] => "server.live.event"
   }
 
-  def start(controller), do: {:ok, spawn(fn -> init(controller) end)}
+  # Returns once the agent's telemetry handlers are attached, so that the
+  # run's first VUs don't come before them and go uncounted on the server.
+  def start(controller) do
+    starter = self()
+    pid = spawn(fn -> init(controller, starter) end)
+    monitor = Process.monitor(pid)
 
-  defp init(controller) do
+    receive do
+      {:attached, ^pid} ->
+        Process.demonitor(monitor, [:flush])
+        {:ok, pid}
+
+      {:DOWN, ^monitor, :process, ^pid, reason} ->
+        {:error, reason}
+    after
+      10_000 ->
+        Process.demonitor(monitor, [:flush])
+        {:ok, pid}
+    end
+  end
+
+  defp init(controller, starter) do
     Process.put(:"$initial_call", {Stampede.Probe, :agent, 0})
     monitor = Process.monitor(controller)
     Process.flag(:priority, :high)
@@ -315,6 +334,7 @@ defmodule Stampede.Probe.Agent do
     pool = :ets.new(__MODULE__, [:public, :set, write_concurrency: true])
     repos = repos()
     attach(table, queries, pool, repos)
+    send(starter, {:attached, self()})
     database = start_database(repos)
     Process.send_after(self(), :sample, @interval)
 

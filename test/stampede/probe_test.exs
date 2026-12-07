@@ -430,6 +430,14 @@ defmodule Stampede.ProbeTest do
     refute json =~ "example.com"
   end
 
+  test "counts what the app does from the moment it starts" do
+    probes = Stampede.Probe.start(node())
+    :telemetry.execute([:phoenix, :channel_joined], %{duration: 1_000}, %{})
+    [done] = Stampede.Probe.stop(probes)
+
+    assert Stampede.Metrics.count(done.rows, "server.channel.join") == 1
+  end
+
   test "leaves nothing behind" do
     Stampede.run(Observed, vus: 1, duration: 300, probe: node())
 
