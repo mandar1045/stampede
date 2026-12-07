@@ -75,6 +75,23 @@
     message arrived" guide
   * `channel.rejoin`: when a VU's connection drops, the time until it joins
     the same topic again
+  * The same check for LiveView and raw WebSockets. `Stampede.LiveView`'s
+    `click/4`, `change/4` and `submit/4` take `track:`, and events the
+    LiveView passes on with `push_event/3` are checked. `Stampede.WebSocket`
+    sends maps as JSON, `send/3` takes `track:`, and a marker anywhere in a
+    text frame is found. Both take a stream name, such as `track: "room:1"`,
+    for VUs that send to more than one room. `ws.reconnect` times a raw
+    WebSocket VU's way back after a drop
+  * Tracking messages takes less memory. A socket that tracks messages
+    makes a new copy of what it heard with each one, and the old copies
+    piled up in its heap: 79 KB a socket that hears 100 senders, against 22
+    KB for one that tracks nothing. Such sockets now collect all of their
+    garbage each time, and hold 29 KB. With 2,000 VUs hearing 35,000
+    messages a second, the load test took 155 MB less, for the same CPU.
+    Sockets that track nothing are as before
+  * `Stampede.LiveView.connect/2` and `Stampede.WebSocket.connect/2` take
+    `:keep`, like `Stampede.Channels.connect/2`, so a VU that hears far more
+    than it reads only holds on to what it waits for
   * `Stampede.Channels.cast/5` takes options
   * Compiling Stampede in an app without Kino no longer warns about the
     Livebook smart cell on Elixir 1.20

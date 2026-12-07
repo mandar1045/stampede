@@ -207,6 +207,10 @@ that receive them:
 :ok = Stampede.Channels.cast(socket, room, "shout", %{body: "hello"}, track: true)
 ```
 
+LiveView events (`Stampede.LiveView.click/4` with `track: true`, checked
+when the LiveView passes them on with `push_event/3`) and raw WebSocket JSON
+(`Stampede.WebSocket.send/3`) work the same way.
+
 Here are 2,000 users in 20 rooms of a fresh Phoenix app on my laptop. I killed
 the app with `kill -9` a minute in and started it again 5 seconds later:
 
