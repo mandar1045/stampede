@@ -206,6 +206,29 @@ defmodule Stampede.Channels.DeliveryTest do
     assert count(m, "delivery.missed") + count(m, "delivery.lost") == 0
   end
 
+  test "messages that still come on a topic left on purpose aren't counted",
+       %{url: url, metrics: m, topic: t} do
+    sender = joined(url, t)
+    receiver = joined(url, t, %{"slow_leave" => 300})
+
+    send_tracked(sender, t, "shout", 2)
+    eventually(fn -> count(m, "delivery.received") == 4 end)
+    :ok = Channels.leave(receiver, t)
+
+    # The server replied to the leave, but its channel hears the topic until
+    # it has stopped, so the receiver gets these too.
+    send_tracked(sender, t, "shout", 2)
+    eventually(fn -> count(m, "channel.messages") == 8 end)
+    assert count(m, "delivery.received") == 6
+
+    Process.sleep(300)
+    {:ok, _reply} = Channels.join(receiver, t)
+    send_tracked(sender, t, "shout", 1)
+
+    eventually(fn -> count(m, "delivery.received") == 8 end)
+    assert count(m, "delivery.missed") + count(m, "delivery.lost") == 0
+  end
+
   test "a connection that fails gives the handover back for the next try", %{url: url, topic: t} do
     sender = joined(url, t)
     send_tracked(sender, t, "shout", 1)

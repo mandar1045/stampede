@@ -67,7 +67,16 @@ defmodule Stampede.TestChannel do
   end
 
   def join("room:" <> _name, payload, socket) do
-    {:ok, %{joined: true, echo: payload}, assign(socket, :drop_every, payload["drop_every"])}
+    socket = assign(socket, drop_every: payload["drop_every"], slow_leave: payload["slow_leave"])
+    {:ok, %{joined: true, echo: payload}, socket}
+  end
+
+  # Phoenix replies to a leave before the channel stops, and the channel
+  # hears the topic's broadcasts until it has. "slow_leave" makes that last.
+  @impl true
+  def terminate(_reason, socket) do
+    if ms = socket.assigns[:slow_leave], do: Process.sleep(ms)
+    :ok
   end
 
   @impl true

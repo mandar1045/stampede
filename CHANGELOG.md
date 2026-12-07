@@ -165,6 +165,11 @@
     finished before the stop reached it was in the totals and in no second:
     with 200 VUs, about 250 of 39,000. The last second is now counted once
     they've stopped
+  * Messages that still come on a topic a VU left on purpose aren't
+    counted as delivered. Phoenix replies to a leave before the channel
+    stops, and the channel hears the topic until it has, so they did count,
+    and became the start of what the VU's next join was owed. A LiveView's
+    close after a leave no longer counts as a drop
 
 ## v1.4.0 (2026-11-08)
 

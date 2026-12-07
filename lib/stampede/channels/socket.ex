@@ -36,7 +36,10 @@ defmodule Stampede.Channels.Socket do
     heard: %{},
     parked: %{},
     # Topics the server crashed or closed, with which, until joined again.
-    ended: %{}
+    ended: %{},
+    # Topics left on purpose, until joined again. The server can still send
+    # their messages for a moment, even after its reply to the leave.
+    left: %{}
   ]
 
   def start_link(uri, path, serializer, opts) do
@@ -106,6 +109,8 @@ defmodule Stampede.Channels.Socket do
           {dropped_at, %{state | heard: Map.put(state.heard, topic, heard), parked: parked}}
       end
 
+    state = %{state | left: Map.delete(state.left, topic)}
+
     send_request(state, message, from, :join, Keyword.put(opts, :dropped_at, dropped_at))
   end
 
@@ -130,7 +135,8 @@ defmodule Stampede.Channels.Socket do
     state = %{
       state
       | heard: Map.delete(state.heard, topic),
-        parked: Map.delete(state.parked, topic)
+        parked: Map.delete(state.parked, topic),
+        left: Map.put(state.left, topic, true)
     }
 
     message = %Message{
@@ -315,14 +321,20 @@ defmodule Stampede.Channels.Socket do
         end
       end)
 
-    if state.joins[topic] == join_ref do
+    cond do
+      state.joins[topic] != join_ref ->
+        %{state | pending: pending}
+
+      # The close of a topic left on purpose, which LiveView sends.
+      is_map_key(state.left, topic) ->
+        %{state | pending: pending, joins: Map.delete(state.joins, topic)}
+
       # Nothing more comes on the topic until it's joined again, so whoever
       # waits for it hears so now, as when the connection drops.
-      reason = if event == "phx_error", do: :channel_crashed, else: :channel_closed
-      state = end_waiters(%{state | ended: Map.put(state.ended, topic, reason)}, topic, reason)
-      park(%{state | pending: pending, joins: Map.delete(state.joins, topic)}, [topic])
-    else
-      %{state | pending: pending}
+      true ->
+        reason = if event == "phx_error", do: :channel_crashed, else: :channel_closed
+        state = end_waiters(%{state | ended: Map.put(state.ended, topic, reason)}, topic, reason)
+        park(%{state | pending: pending, joins: Map.delete(state.joins, topic)}, [topic])
     end
   end
 
@@ -382,6 +394,11 @@ defmodule Stampede.Channels.Socket do
 
   defp track_live_events(_message, state), do: state
 
+  # A topic left on purpose isn't owed its messages, so one that still comes
+  # isn't counted, and isn't the start of what the next join is owed.
+  defp observe(state, topic, _sender, _seq, _sent_at) when is_map_key(state.left, topic),
+    do: state
+
   defp observe(state, topic, sender, seq, sent_at) do
     Delivery.sweep_fully()
     by_sender = Map.get(state.heard, topic, %{})
@@ -436,7 +453,11 @@ defmodule Stampede.Channels.Socket do
           into: %{},
           do: {request.topic, at}
 
-    topics = Enum.uniq(Map.keys(state.heard) ++ Map.keys(state.joins) ++ Map.keys(dropped_at))
+    topics =
+      (Map.keys(state.heard) ++ Map.keys(state.joins) ++ Map.keys(dropped_at))
+      |> Enum.uniq()
+      |> Enum.reject(&is_map_key(state.left, &1))
+
     %{parked: parked} = park(state, topics, dropped_at)
 
     if map_size(parked) > 0 or map_size(state.sender.seqs) > 0 or
