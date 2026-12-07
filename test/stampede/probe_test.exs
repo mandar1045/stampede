@@ -432,7 +432,10 @@ defmodule Stampede.ProbeTest do
 
   test "counts what the app does from the moment it starts" do
     probes = Stampede.Probe.start(node())
-    :telemetry.execute([:phoenix, :channel_joined], %{duration: 1_000}, %{})
+    # As Phoenix sends it, so that Phoenix's own logger takes it too.
+    socket = %{topic: "room:1", private: %{}}
+    metadata = %{socket: socket, result: :ok, params: %{}}
+    :telemetry.execute([:phoenix, :channel_joined], %{duration: 1_000}, metadata)
     [done] = Stampede.Probe.stop(probes)
 
     assert Stampede.Metrics.count(done.rows, "server.channel.join") == 1
