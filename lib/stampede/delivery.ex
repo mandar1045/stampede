@@ -8,6 +8,10 @@ defmodule Stampede.Delivery do
   # socket, `seq` counts that sender's tracked messages on one topic from 1,
   # and `sent_at` is the sender's OS time in microseconds.
   #
+  # Raw WebSockets and LiveViews have no topic a receiver can see, so their
+  # messages are sent on named streams instead, each with an id of its own,
+  # and receivers tell them apart by id alone.
+  #
   # A receiver keeps, for each topic and sender, the highest seq it has seen
   # and the gaps below it, so it can tell lost, late and repeated messages
   # apart:
@@ -28,10 +32,11 @@ defmodule Stampede.Delivery do
   @max_gaps 32
   @max_id 9_007_199_254_740_991
 
-  # What a sending socket knows: its id and the last seq sent on each topic.
+  # What a sending socket knows: its id and the last seq sent on each topic,
+  # and the id and last seq of each stream.
   defmodule Sender do
     @moduledoc false
-    defstruct [:id, seqs: %{}]
+    defstruct [:id, seqs: %{}, streams: %{}]
   end
 
   # One sender as heard on one topic is a tuple, `{min, max, gaps,
@@ -57,10 +62,49 @@ defmodule Stampede.Delivery do
             "got: #{inspect(payload)}"
   end
 
-  # `{:ok, sender, seq, sent_at}` for a payload with a valid marker.
+  # Stamps a message of a named stream. `value` is a map, or a form's fields
+  # already encoded, as LiveView sends them, which get the marker as
+  # `_stampede[]` fields.
+  def stamp_stream(%Sender{} = sender, stream, value) do
+    {id, seq} =
+      case sender.streams do
+        %{^stream => {id, seq}} -> {id, seq + 1}
+        _streams -> {:rand.uniform(@max_id), 1}
+      end
+
+    marker = [id, seq, System.os_time(:microsecond)]
+    {put_marker(value, marker), %{sender | streams: Map.put(sender.streams, stream, {id, seq})}}
+  end
+
+  defp put_marker(value, marker) when is_map(value), do: Map.put(value, @key, marker)
+
+  defp put_marker(value, marker) when is_binary(value) do
+    fields = URI.encode_query(for part <- marker, do: {@key <> "[]", part})
+    if value == "", do: fields, else: value <> "&" <> fields
+  end
+
+  defp put_marker(value, _marker) do
+    raise ArgumentError,
+          "track needs a map payload, to carry the #{inspect(@key)} marker, " <>
+            "got: #{inspect(value)}"
+  end
+
+  # `{:ok, sender, seq, sent_at}` for a payload with a valid marker. A marker
+  # that went through a form comes back as strings.
   def marker(%{@key => [sender, seq, sent_at]})
       when is_integer(sender) and is_integer(seq) and seq > 0 and is_integer(sent_at),
       do: {:ok, sender, seq, sent_at}
+
+  def marker(%{@key => [sender, seq, sent_at]})
+      when is_binary(sender) and is_binary(seq) and is_binary(sent_at) do
+    with {sender, ""} <- Integer.parse(sender),
+         {seq, ""} when seq > 0 <- Integer.parse(seq),
+         {sent_at, ""} <- Integer.parse(sent_at) do
+      {:ok, sender, seq, sent_at}
+    else
+      _other -> :error
+    end
+  end
 
   def marker(_payload), do: :error
 

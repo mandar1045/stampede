@@ -54,6 +54,47 @@ defmodule Stampede.DeliveryTest do
     end
   end
 
+  describe "stamp_stream/3 and string markers" do
+    test "each stream has an id of its own and counts from 1" do
+      sender = Delivery.new_sender()
+      {a1, sender} = Delivery.stamp_stream(sender, "room:a", %{"body" => "hi"})
+      {a2, sender} = Delivery.stamp_stream(sender, "room:a", %{})
+      {b1, sender} = Delivery.stamp_stream(sender, "room:b", %{})
+
+      assert {:ok, a, 1, _} = Delivery.marker(a1)
+      assert {:ok, ^a, 2, _} = Delivery.marker(a2)
+      assert {:ok, b, 1, _} = Delivery.marker(b1)
+      assert a != b and a != sender.id and b <= 9_007_199_254_740_991
+      assert a1["body"] == "hi"
+      assert sender.seqs == %{}
+    end
+
+    test "a form's encoded fields get the marker as _stampede[] fields" do
+      sender = Delivery.new_sender()
+      {fields, sender} = Delivery.stamp_stream(sender, "default", "body=hi+there")
+      {only, _sender} = Delivery.stamp_stream(sender, "default", "")
+
+      params = Plug.Conn.Query.decode(fields)
+      assert params["body"] == "hi there"
+      assert {:ok, id, 1, _} = Delivery.marker(params)
+      assert {:ok, ^id, 2, _} = only |> Plug.Conn.Query.decode() |> Delivery.marker()
+    end
+
+    test "a marker of strings counts, unless they aren't whole numbers" do
+      assert Delivery.marker(%{"_stampede" => ["12", "3", "45"]}) == {:ok, 12, 3, 45}
+
+      for marker <- [["12", "0", "45"], ["1.5", "3", "45"], ["a", "3", "45"], ["1", "2"]] do
+        assert Delivery.marker(%{"_stampede" => marker}) == :error
+      end
+    end
+
+    test "stream payloads must be maps or encoded forms" do
+      assert_raise ArgumentError, ~r/needs a map payload/, fn ->
+        Delivery.stamp_stream(Delivery.new_sender(), "default", [1, 2])
+      end
+    end
+  end
+
   describe "observe/2" do
     test "messages in order are only received" do
       assert totals([1, 2, 3]) == %{"delivery.received" => 3}
