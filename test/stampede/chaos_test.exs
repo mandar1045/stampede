@@ -173,6 +173,39 @@ defmodule Stampede.ChaosTest do
     refute Process.whereis(Tally)
   end
 
+  test "doesn't take users waiting to try again for a recovery" do
+    {:ok, pid} = Tally.start_link([])
+    Process.unlink(pid)
+
+    # With Tally gone for good, the VUs back off longer after each failure,
+    # and seconds go by with no errors, and nothing done either.
+    result =
+      Stampede.run(Counting,
+        vus: 2,
+        duration: 12_000,
+        probe: node(),
+        chaos: [[at: 1_000, kill: Tally]]
+      )
+
+    assert [action] = result.chaos
+    assert action.recovered_in == nil
+  end
+
+  test "says when the process it killed was a supervisor" do
+    {:ok, sup} = Supervisor.start_link([Tally], strategy: :one_for_one, name: TallySup)
+    Process.unlink(sup)
+
+    result =
+      Stampede.run(Counting,
+        vus: 1,
+        duration: 2_000,
+        probe: node(),
+        chaos: [[at: 500, kill: TallySup]]
+      )
+
+    assert [%{ok?: true, detail: "killed the supervisor " <> _}] = result.chaos
+  end
+
   test "says when an action didn't work, and runs commands on this machine" do
     result =
       Stampede.run(Counting,

@@ -302,7 +302,8 @@ defmodule Stampede.Chaos do
       before_rates = %{
         errors: count.(before, "iteration.errors") / before_seconds,
         undelivered:
-          (count.(before, "delivery.lost") + count.(before, "delivery.missed")) / before_seconds
+          (count.(before, "delivery.lost") + count.(before, "delivery.missed")) / before_seconds,
+        work: count.(before, metric) / before_seconds
       }
 
       %{
@@ -327,9 +328,12 @@ defmodule Stampede.Chaos do
   end
 
   # How long after the action the run looked as it did before, for a few
-  # seconds in a row: as few errors, as few messages lost or missed, and its
-  # main timing about as fast. Lost messages are only seen once the sender's
-  # next one arrives, so a split shows them when it's over.
+  # seconds in a row: as few errors, as few messages lost or missed, its
+  # main timing about as fast, and at least half as much of it done. Without
+  # that last one, an app that never came back looks recovered as soon as
+  # its users are all waiting to try again, as nothing fails meanwhile. Lost
+  # messages are only seen once the sender's next one arrives, so a split
+  # shows them when it's over.
   defp recovered_in(action, timeline, metric, before_p95, before) do
     # An action that lasts a while isn't over before its time is up.
     over = action.at + (action[:for] || 0)
@@ -349,9 +353,16 @@ defmodule Stampede.Chaos do
         (p95 == nil or before_p95 == nil or p95 <= max(before_p95 * 1.5, before_p95 + 10))
     end
 
+    # Over the seconds together, as a run with little load has seconds
+    # without any.
+    working? = fn points ->
+      done = points |> Enum.map(&(get_in(&1.metrics, [metric, :count]) || 0)) |> Enum.sum()
+      done >= before.work * @steady * 0.5
+    end
+
     seconds
     |> Enum.chunk_every(@steady, 1, :discard)
-    |> Enum.find(&Enum.all?(&1, steady?))
+    |> Enum.find(&(Enum.all?(&1, steady?) and working?.(&1)))
     |> case do
       nil -> nil
       [first | _] -> max(first.at - 1_000 - action.at, 0)
