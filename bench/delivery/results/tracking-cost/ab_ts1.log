@@ -1,0 +1,101 @@
+   1.0s  vus: 101  iterations: 0  errors: 0  load test busy: 1%
+   2.0s  vus: 202  iterations: 0  errors: 0  load test busy: 1%
+   3.0s  vus: 303  iterations: 0  errors: 0  load test busy: 1%
+   4.0s  vus: 404  iterations: 0  errors: 0  load test busy: 1%
+   5.1s  vus: 506  iterations: 0  errors: 0  load test busy: 2%
+   6.1s  vus: 607  iterations: 0  errors: 0  load test busy: 3%
+   7.1s  vus: 708  iterations: 0  errors: 0  load test busy: 4%
+   8.1s  vus: 810  iterations: 0  errors: 0  load test busy: 5%
+   9.1s  vus: 913  iterations: 0  errors: 0  load test busy: 6%
+  10.1s  vus: 1015  iterations: 0  errors: 0  load test busy: 8%
+  11.2s  vus: 1117  iterations: 0  errors: 0  load test busy: 10%
+  12.2s  vus: 1219  iterations: 0  errors: 0  load test busy: 11%
+  13.2s  vus: 1320  iterations: 0  errors: 0  load test busy: 12%
+  14.2s  vus: 1422  iterations: 0  errors: 0  load test busy: 16%
+  15.2s  vus: 1524  iterations: 0  errors: 0  load test busy: 19%
+  16.3s  vus: 1626  iterations: 0  errors: 0  load test busy: 22%
+  17.3s  vus: 1728  iterations: 0  errors: 0  load test busy: 23%
+  18.3s  vus: 1830  iterations: 0  errors: 0  load test busy: 25%
+  19.3s  vus: 1932  iterations: 0  errors: 0  load test busy: 32%
+  20.3s  vus: 2000  iterations: 0  errors: 0  load test busy: 29%
+  21.4s  vus: 2000  iterations: 0  errors: 0  load test busy: 33%
+  22.4s  vus: 2000  iterations: 0  errors: 0  load test busy: 32%
+  23.4s  vus: 2000  iterations: 0  errors: 0  load test busy: 37%
+  24.4s  vus: 2000  iterations: 0  errors: 0  load test busy: 34%
+  25.4s  vus: 2000  iterations: 0  errors: 0  load test busy: 37%
+  26.4s  vus: 2000  iterations: 0  errors: 0  load test busy: 33%
+  27.5s  vus: 2000  iterations: 0  errors: 0  load test busy: 33%
+  28.5s  vus: 2000  iterations: 0  errors: 0  load test busy: 37%
+  29.5s  vus: 2000  iterations: 0  errors: 0  load test busy: 33%
+  30.5s  vus: 2000  iterations: 0  errors: 0  load test busy: 34%
+  31.5s  vus: 2000  iterations: 0  errors: 0  load test busy: 33%
+  32.5s  vus: 2000  iterations: 0  errors: 0  load test busy: 32%
+  33.6s  vus: 2000  iterations: 0  errors: 0  load test busy: 36%
+  34.6s  vus: 2000  iterations: 0  errors: 0  load test busy: 34%
+  35.6s  vus: 2000  iterations: 0  errors: 0  load test busy: 34%
+  36.6s  vus: 2000  iterations: 0  errors: 0  load test busy: 34%
+  37.6s  vus: 2000  iterations: 0  errors: 0  load test busy: 37%
+  38.7s  vus: 2000  iterations: 0  errors: 0  load test busy: 34%
+  39.7s  vus: 2000  iterations: 2  errors: 0  load test busy: 34%
+  40.7s  vus: 2000  iterations: 9  errors: 0  load test busy: 36%
+  41.7s  vus: 2000  iterations: 19  errors: 0  load test busy: 36%
+  42.8s  vus: 2000  iterations: 42  errors: 0  load test busy: 35%
+  43.8s  vus: 2000  iterations: 64  errors: 0  load test busy: 32%
+  44.8s  vus: 2000  iterations: 102  errors: 0  load test busy: 36%
+  45.8s  vus: 2000  iterations: 162  errors: 0  load test busy: 38%
+  46.8s  vus: 2000  iterations: 229  errors: 0  load test busy: 37%
+  47.8s  vus: 2000  iterations: 298  errors: 0  load test busy: 33%
+  48.9s  vus: 2000  iterations: 393  errors: 0  load test busy: 39%
+  49.9s  vus: 2000  iterations: 498  errors: 0  load test busy: 36%
+  50.9s  vus: 2000  iterations: 614  errors: 0  load test busy: 38%
+  51.9s  vus: 2000  iterations: 713  errors: 0  load test busy: 36%
+  53.0s  vus: 2000  iterations: 813  errors: 0  load test busy: 37%
+  54.0s  vus: 2000  iterations: 903  errors: 0  load test busy: 36%
+  55.0s  vus: 2000  iterations: 1000  errors: 0  load test busy: 37%
+  56.0s  vus: 2000  iterations: 1099  errors: 0  load test busy: 35%
+  57.0s  vus: 2000  iterations: 1198  errors: 0  load test busy: 39%
+  58.1s  vus: 2000  iterations: 1289  errors: 0  load test busy: 34%
+  59.1s  vus: 2000  iterations: 1379  errors: 0  load test busy: 37%
+  60.1s  vus: 2000  iterations: 1475  errors: 0  load test busy: 39%
+  61.1s  vus: 2000  iterations: 1568  errors: 0  load test busy: 35%
+  62.1s  vus: 2000  iterations: 1667  errors: 0  load test busy: 35%
+  63.2s  vus: 2000  iterations: 1761  errors: 0  load test busy: 39%
+  64.2s  vus: 2000  iterations: 1832  errors: 0  load test busy: 36%
+  65.2s  vus: 2000  iterations: 1885  errors: 0  load test busy: 32%
+  66.2s  vus: 2000  iterations: 1927  errors: 0  load test busy: 36%
+  67.2s  vus: 2000  iterations: 1957  errors: 0  load test busy: 36%
+  68.3s  vus: 2000  iterations: 1980  errors: 0  load test busy: 34%
+  69.3s  vus: 2000  iterations: 1990  errors: 0  load test busy: 31%
+  70.3s  vus: 2000  iterations: 1993  errors: 0  load test busy: 34%
+  71.3s  vus: 2000  iterations: 1999  errors: 0  load test busy: 35%
+  72.3s  vus: 2000  iterations: 2000  errors: 0  load test busy: 36%
+  73.4s  vus: 2000  iterations: 2000  errors: 0  load test busy: 34%
+  74.4s  vus: 2000  iterations: 2000  errors: 0  load test busy: 34%
+  75.4s  vus: 2000  iterations: 2000  errors: 0  load test busy: 33%
+  76.4s  vus: 2000  iterations: 2000  errors: 0  load test busy: 36%
+  77.5s  vus: 2000  iterations: 2000  errors: 0  load test busy: 36%
+  78.5s  vus: 2000  iterations: 2000  errors: 0  load test busy: 34%
+  79.5s  vus: 2000  iterations: 2000  errors: 0  load test busy: 36%
+  80.5s  vus: 1794  iterations: 2000  errors: 0  load test busy: 31%
+  81.5s  vus: 1384  iterations: 2001  errors: 0  load test busy: 23%
+  82.6s  vus: 975  iterations: 2001  errors: 0  load test busy: 14%
+  83.6s  vus: 566  iterations: 2002  errors: 0  load test busy: 8%
+  84.6s  vus: 159  iterations: 2004  errors: 0  load test busy: 2%
+  85.0s  vus: 34  iterations: 2004  errors: 0  load test busy: 1%
+
+Roomapp.Load.Chat ran for 85.0s
+
+  metric               count    rate/s    mean     p50     p90      p95      p99      max
+  channel.join          4004     47.11  2.16ms  1.35ms  4.77ms   6.31ms  11.05ms  20.14ms
+  channel.messages   2980937  35069.43
+  delivery.latency   2980937  35069.43  3.68ms  2.89ms  6.98ms   9.05ms  13.77ms  49.53ms
+  delivery.received  2980937  35069.43
+  iteration             2004     23.58  45.02s  45.38s  48.18s   50.15s   51.16s   54.33s
+  ws.connect            4004     47.11  4.70ms  3.61ms  8.35ms  10.83ms  16.49ms  46.64ms
+
+  delivery
+    2,980,937 tracked messages received: 0 lost, 0 missed while disconnected, 0 duplicates, 0 out of order
+
+  thresholds
+    pass  iteration.errors count <= 0 (0)
+

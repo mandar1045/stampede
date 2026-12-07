@@ -1,0 +1,57 @@
+   1.0s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+   2.0s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+   3.0s  vus: 200  iterations: 0  errors: 0  load test busy: 1%
+   4.0s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+   5.1s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+   6.1s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+   7.1s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+   8.1s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+   9.1s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+  chaos   10.1s  kill Roomapp.PubSub.PIDPartition0 on roomapp@Mandar
+  10.1s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+  11.1s  vus: 200  iterations: 0  errors: 0  load test busy: 1%
+  12.1s  vus: 200  iterations: 0  errors: 0  load test busy: 1%
+  13.2s  vus: 200  iterations: 0  errors: 0  load test busy: 1%
+  14.2s  vus: 200  iterations: 0  errors: 0  load test busy: 1%
+  15.2s  vus: 200  iterations: 0  errors: 3  load test busy: 1%
+  16.2s  vus: 200  iterations: 0  errors: 60  load test busy: 2%
+  17.2s  vus: 200  iterations: 0  errors: 93  load test busy: 2%
+  18.2s  vus: 200  iterations: 0  errors: 93  load test busy: 2%
+  19.2s  vus: 200  iterations: 0  errors: 93  load test busy: 2%
+  20.2s  vus: 200  iterations: 0  errors: 93  load test busy: 2%
+  21.3s  vus: 200  iterations: 0  errors: 93  load test busy: 2%
+  22.3s  vus: 200  iterations: 0  errors: 93  load test busy: 1%
+  23.3s  vus: 200  iterations: 0  errors: 93  load test busy: 2%
+  24.3s  vus: 200  iterations: 0  errors: 93  load test busy: 2%
+  25.0s  vus: 200  iterations: 0  errors: 93  load test busy: 2%
+
+Roomapp.Load.PubSubKill ran for 25.0s
+
+  metric                count   rate/s     mean      p50      p90      p95      p99      max
+  channel.join            293    11.72  17.95ms  25.60ms  26.64ms  26.64ms  26.64ms  26.64ms
+  channel.messages      26096  1043.84
+  channel.rejoin           93     3.72    6.00s    6.02s    6.65s    6.79s    6.92s    6.92s
+  delivery.latency      26096  1043.84   1.01ms    983µs   1.38ms   1.47ms   1.79ms   7.26ms
+  delivery.lost           473    18.92
+  delivery.missed        2351    94.04
+  delivery.received     26096  1043.84
+  iteration.errors         93     3.72
+  server.channel.event   2800   112.00    123µs    118µs    172µs    187µs    228µs   2.52ms
+  server.channel.join     293    11.72     16µs      4µs     44µs     54µs     79µs    111µs
+  ws.connect              293    11.72  64.31ms  93.93ms  93.93ms  93.93ms  93.93ms  93.93ms
+
+  delivery
+    26,096 tracked messages received: 473 lost, 2,351 missed while disconnected, rejoined in 6.79s at p95, 0 duplicates, 0 out of order
+
+  chaos
+      10.1s  kill Roomapp.PubSub.PIDPartition0 on roomapp@Mandar: killed #PID<0.264.0> on roomapp@Mandar
+             rejoined in 6.79s at p95 (max 6.92s), 473 lost, 2,351 missed while away, 93 errors (93x ** (MatchError) no match of right hand side value: {:error, :timeout}), delivery.latency p95 1.47ms before, 1.50ms after, back to before in 9.1s
+
+  server
+    roomapp@Mandar at its busiest: schedulers 2% busy, 0.08 GB of memory, 892 processes, run queue 0
+    scheduler time: 1% running code, 7% other, mostly spinning while waiting for work, 91% sleeping
+    work by kind of process: 70% Bandit.DelegatingHandler.init/1 (200 processes), 14% RoomappWeb.RoomChannel.join/3 (200 processes), 4% Stampede.Probe.scan/0 (1 process)
+
+  errors
+    93x ** (MatchError) no match of right hand side value: {:error, :timeout} 
+

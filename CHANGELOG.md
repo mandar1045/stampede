@@ -87,8 +87,9 @@
     piled up in its heap: 79 KB a socket that hears 100 senders, against 22
     KB for one that tracks nothing. Such sockets now collect all of their
     garbage each time, and hold 29 KB. With 2,000 VUs hearing 35,000
-    messages a second, the load test took 155 MB less, for the same CPU.
-    Sockets that track nothing are as before
+    messages a second, the load test held 158 MB less, for the same CPU.
+    Sockets that track nothing are as before. The runs are in
+    `bench/delivery`
   * `Stampede.LiveView.connect/2` and `Stampede.WebSocket.connect/2` take
     `:keep`, like `Stampede.Channels.connect/2`, so a VU that hears far more
     than it reads only holds on to what it waits for

@@ -1,0 +1,56 @@
+   1.0s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+   2.0s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+   3.0s  vus: 200  iterations: 0  errors: 0  load test busy: 1%
+   4.0s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+   5.1s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+   6.1s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+   7.1s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+   8.1s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+   9.1s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+  chaos   10.1s  kill Roomapp.PubSub on roomapp@Mandar
+  10.1s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+  11.1s  vus: 200  iterations: 0  errors: 437  load test busy: 3%
+  12.1s  vus: 200  iterations: 0  errors: 1040  load test busy: 3%
+  13.2s  vus: 200  iterations: 0  errors: 1297  load test busy: 2%
+  14.2s  vus: 200  iterations: 0  errors: 1398  load test busy: 1%
+  15.2s  vus: 200  iterations: 0  errors: 1502  load test busy: 1%
+  16.2s  vus: 200  iterations: 0  errors: 1598  load test busy: 1%
+  17.2s  vus: 200  iterations: 0  errors: 1600  load test busy: 0%
+  18.2s  vus: 200  iterations: 0  errors: 1600  load test busy: 0%
+  19.2s  vus: 200  iterations: 0  errors: 1600  load test busy: 0%
+  20.2s  vus: 200  iterations: 0  errors: 1713  load test busy: 1%
+  21.2s  vus: 200  iterations: 0  errors: 1800  load test busy: 1%
+  22.3s  vus: 200  iterations: 0  errors: 1800  load test busy: 0%
+  23.3s  vus: 200  iterations: 0  errors: 1800  load test busy: 0%
+  24.3s  vus: 200  iterations: 0  errors: 1800  load test busy: 0%
+  25.0s  vus: 200  iterations: 0  errors: 1881  load test busy: 1%
+
+Roomapp.Load.PubSubKill ran for 25.0s
+
+  metric               count  rate/s     mean      p50      p90      p95      p99      max
+  channel.join           200    8.00  25.56ms  25.60ms  26.12ms  26.12ms  26.12ms  26.12ms
+  channel.messages     12350  493.98
+  delivery.latency     12350  493.98   1.03ms   1.02ms   1.41ms   1.50ms   1.75ms   4.07ms
+  delivery.received    12350  493.98
+  iteration.errors      1881   75.24
+  server.channel.join    200    8.00      5µs      4µs      6µs      8µs     15µs     49µs
+  ws.connect             200    8.00  92.21ms  92.07ms  92.07ms  92.07ms  92.07ms  92.21ms
+  ws.connect.errors     1681   67.24
+  ws.disconnects         200    8.00
+
+  delivery
+    12,350 tracked messages received: 0 lost, 0 missed while disconnected, 0 duplicates, 0 out of order
+
+  chaos
+      10.1s  kill Roomapp.PubSub on roomapp@Mandar: killed the supervisor #PID<0.263.0> on roomapp@Mandar
+             200 connections dropped, 0 lost, 0 missed while away, 1,881 errors (1881x ** (MatchError) no match of right hand side value: {:error, :closed}), delivery.latency p95 1.50ms before, 1.27ms after, not back to before within 15.0s
+
+  server
+    roomapp@Mandar at its busiest: schedulers 2% busy, 0.08 GB of memory, 892 processes, run queue 0
+    scheduler time: 1% running code, 1% in ports, 8% other, mostly spinning while waiting for work, 91% sleeping
+    work by kind of process: 69% Bandit.DelegatingHandler.init/1 (200 processes), 14% RoomappWeb.RoomChannel.join/3 (200 processes), 4% ThousandIsland.Acceptor.run/1 (100 processes)
+    went down during the run: roomapp@Mandar
+
+  errors
+    1881x ** (MatchError) no match of right hand side value: {:error, :closed} 
+

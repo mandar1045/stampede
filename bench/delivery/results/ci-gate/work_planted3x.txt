@@ -1,0 +1,41 @@
+   1.0s  vus: 1  iterations: 50  errors: 0  load test busy: 1%
+   2.0s  vus: 1  iterations: 100  errors: 0  load test busy: 0%
+   3.0s  vus: 1  iterations: 150  errors: 0  load test busy: 0%
+   4.0s  vus: 1  iterations: 200  errors: 0  load test busy: 0%
+   5.0s  vus: 0  iterations: 251  errors: 0  load test busy: 0%
+   6.0s  vus: 0  iterations: 301  errors: 0  load test busy: 0%
+   7.0s  vus: 0  iterations: 351  errors: 0  load test busy: 0%
+   8.0s  vus: 0  iterations: 401  errors: 0  load test busy: 0%
+   9.0s  vus: 0  iterations: 451  errors: 0  load test busy: 0%
+  10.0s  vus: 0  iterations: 501  errors: 0  load test busy: 0%
+  11.0s  vus: 0  iterations: 551  errors: 0  load test busy: 0%
+  12.0s  vus: 0  iterations: 601  errors: 0  load test busy: 0%
+  13.0s  vus: 1  iterations: 651  errors: 0  load test busy: 0%
+  14.0s  vus: 1  iterations: 701  errors: 0  load test busy: 0%
+  15.0s  vus: 1  iterations: 751  errors: 0  load test busy: 0%
+  16.0s  vus: 1  iterations: 801  errors: 0  load test busy: 0%
+  17.0s  vus: 0  iterations: 852  errors: 0  load test busy: 0%
+  18.0s  vus: 0  iterations: 902  errors: 0  load test busy: 0%
+  19.0s  vus: 0  iterations: 952  errors: 0  load test busy: 0%
+  20.0s  vus: 0  iterations: 1002  errors: 0  load test busy: 0%
+  21.0s  vus: 0  iterations: 1052  errors: 0  load test busy: 0%
+  22.0s  vus: 1  iterations: 1102  errors: 0  load test busy: 0%
+  23.0s  vus: 1  iterations: 1152  errors: 0  load test busy: 0%
+  24.0s  vus: 1  iterations: 1202  errors: 0  load test busy: 0%
+  25.0s  vus: 1  iterations: 1252  errors: 0  load test busy: 0%
+  26.1s  vus: 1  iterations: 1302  errors: 0  load test busy: 0%
+  27.1s  vus: 0  iterations: 1353  errors: 0  load test busy: 0%
+  28.1s  vus: 0  iterations: 1403  errors: 0  load test busy: 0%
+  29.1s  vus: 0  iterations: 1453  errors: 0  load test busy: 0%
+  30.0s  vus: 0  iterations: 1500  errors: 0  load test busy: 0%
+
+Roomapp.Load.Work ran for 30.0s
+
+  metric        count  rate/s    mean     p50     p90     p95      p99      max
+  http.request   1500   50.00  6.80ms  6.70ms  7.71ms  8.02ms  10.00ms  42.21ms
+  iteration      1500   50.00  6.99ms  6.84ms  7.87ms  8.19ms  10.00ms  66.86ms
+
+  baseline (work_base.json)
+    FAIL   http.request p95 8.02ms, baseline 4.58ms, at most +20% (5.50ms), slower in every run
+    FAIL   iteration p95 8.19ms, baseline 4.77ms, at most +20% (5.72ms), slower in every run
+
