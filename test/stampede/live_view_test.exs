@@ -116,6 +116,20 @@ defmodule Stampede.LiveViewTest do
                LiveView.change(view, "save", %{user: %{name: "jo"}})
     end
 
+    test "change/4 says which field changed, as a browser does", %{view: view} do
+      assert {:ok, %{"target" => ["user", "email"]}} =
+               LiveView.change(view, "target", %{"user" => %{"name" => "jo", "email" => "j@o"}})
+
+      assert {:ok, %{"target" => ["user", "name"]}} =
+               LiveView.change(view, "target", %{
+                 "user" => %{"name" => "jo", "email" => "j@o"},
+                 "_target" => "user[name]"
+               })
+
+      assert {:ok, %{"target" => ["q"]}} = LiveView.change(view, "target", %{"q" => "shoes"})
+      assert {:ok, %{"target" => nil}} = LiveView.submit(view, "target", %{"q" => "shoes"})
+    end
+
     test "await/2 returns updates the LiveView sends on its own", %{view: view} do
       {:ok, nil} = LiveView.click(view, "later")
 

@@ -250,13 +250,40 @@ defmodule Stampede.LiveView do
   Sends a form change, like a form with `phx-change={event}` would.
 
   `params` are the form's fields, nested the way `handle_event/3` should
-  get them, such as `%{"user" => %{"name" => "jo"}}`. Takes the same
-  options and returns the same as `click/4`.
+  get them, such as `%{"user" => %{"name" => "jo"}}`. Like a browser, it
+  says which field changed, which `handle_event/3` gets as `"_target"`,
+  such as `["user", "name"]`: the first field, unless `params` has a
+  `"_target"` of its own, such as `"user[email]"`. Takes the same options
+  and returns the same as `click/4`.
   """
   @spec change(t(), String.t(), map(), keyword()) :: {:ok, map() | nil} | {:error, term()}
   def change(%__MODULE__{} = view, event, params, opts \\ []) when is_map(params) do
+    params =
+      case {params, first_field(params)} do
+        {%{"_target" => _target}, _first} -> params
+        {_params, nil} -> params
+        {_params, first} -> Map.put(params, "_target", first)
+      end
+
     push(view, "form", event, HTTP.encode_form(params), opts)
   end
+
+  # The name of the first field, as a form names it, such as "user[name]".
+  defp first_field(params, prefix \\ nil) do
+    case params |> Enum.sort() |> List.first() do
+      nil ->
+        prefix
+
+      {key, %{} = nested} ->
+        first_field(nested, field_name(prefix, key))
+
+      {key, _value} ->
+        field_name(prefix, key)
+    end
+  end
+
+  defp field_name(nil, key), do: to_string(key)
+  defp field_name(prefix, key), do: "#{prefix}[#{key}]"
 
   @doc """
   Submits a form, like a form with `phx-submit={event}` would.

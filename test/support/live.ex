@@ -282,6 +282,10 @@ defmodule Stampede.TestCounterLive do
     {:reply, %{user: user}, assign(socket, name: user["name"])}
   end
 
+  def handle_event("target", params, socket) do
+    {:reply, %{target: params["_target"]}, socket}
+  end
+
   def handle_event("later", _params, socket) do
     send(self(), :inc)
     {:noreply, socket}
