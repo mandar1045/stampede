@@ -247,11 +247,20 @@ defmodule Stampede.Profile do
   # OTP's behaviours, with its share, if it was a real part of the time.
   @hot 0.2
 
-  def hot_function(%{functions: functions}) do
-    Enum.find(functions, &(&1.self >= @hot and not String.starts_with?(&1.function, @loops)))
+  def hot_function(%{functions: functions} = profile) do
+    if enough_samples?(profile),
+      do:
+        Enum.find(functions, &(&1.self >= @hot and not String.starts_with?(&1.function, @loops)))
   end
 
   def hot_function(_none), do: nil
+
+  # Processes that are each busy for a moment at a time, such as one per
+  # connection, are rarely caught running, and from a handful of samples the
+  # shares say nothing.
+  @few_samples 20
+
+  def enough_samples?(profile), do: Map.get(profile, :samples, @few_samples) >= @few_samples
 
   ## Work by kind of process
 

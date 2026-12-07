@@ -122,6 +122,33 @@ defmodule Stampede.ProfileTest do
     assert Profile.hot_function(nil) == nil
   end
 
+  test "says nothing about a hot function from a handful of samples" do
+    hot = %{function: "MyApp.Hot.crunch/1", self: 1.0}
+
+    assert Profile.hot_function(%{functions: [hot], samples: 2}) == nil
+    assert Profile.hot_function(%{functions: [hot], samples: 20}) == hot
+  end
+
+  test "keeps work scaled up from a sample within what the VM did" do
+    a = spawn(fn -> :ok end)
+    b = spawn(fn -> :ok end)
+    entries = [{a, "Room", 100, 0}, {b, "Socket", 300, 0}]
+
+    # 2 of 1,000 processes sampled stand for 400 * 500 reductions, but the VM
+    # only did 50,000.
+    work = Stampede.Probe.Work.work(entries, 50_000, 1_000, false, 1_000, MapSet.new())
+
+    assert work.estimated?
+
+    assert Enum.map(work.kinds, &{&1.kind, &1.reductions}) == [
+             {"Socket", 37_500},
+             {"Room", 12_500}
+           ]
+
+    assert Enum.map(work.kinds, & &1.processes) == [500, 500]
+    assert work.unseen == 0
+  end
+
   describe "work/1" do
     test "shares the reductions by kind, over several looks" do
       looks = [

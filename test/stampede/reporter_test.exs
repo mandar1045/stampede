@@ -312,6 +312,38 @@ defmodule Stampede.ReporterTest do
     }
   end
 
+  test "says a profile is too small to go by rather than show its shares" do
+    inside = inside()
+    inside = %{inside | profile: %{inside.profile | windows: 1, samples: 2}}
+
+    server =
+      Map.merge(
+        %{
+          busy: 0.42,
+          memory: 1_000_000_000,
+          processes: 2_100,
+          run_queue: 3,
+          nodes: ["app@h"],
+          queues: []
+        },
+        inside
+      )
+
+    result = %Result{
+      scenario: Lobby,
+      duration: 1_000,
+      timeline: [%{at: 1_000, vus: 1, busy: 0.1, metrics: %{}}],
+      server: server
+    }
+
+    summary = Reporter.format(result)
+
+    assert summary =~
+             "    where the busiest processes were: 1 profile, 2 samples of up to 50 processes, too few to say\n"
+
+    refute summary =~ "Enum.reduce_range/5"
+  end
+
   test "shows what the schedulers did, which processes did the work, and where" do
     server =
       Map.merge(

@@ -107,6 +107,12 @@
   * Replace cached HTTP connections observed closed before sending a new request,
     including POST and PATCH. Requests that were already attempted retain their
     existing retry rules.
+  * On a node with more than 20,000 processes, where `--probe` looks at a
+    sample of them, the work by kind of process can no longer add up to more
+    than 100%
+  * A profile that caught the busy processes running only a handful of
+    times, as happens with a process per connection, says it's too small to
+    go by, instead of showing its shares or naming a hot function from them
 
 ## v1.4.0 (2026-11-08)
 

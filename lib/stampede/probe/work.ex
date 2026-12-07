@@ -94,7 +94,8 @@ defmodule Stampede.Probe.Work do
     busiest
   end
 
-  defp work(entries, reductions, milliseconds, full?, count, named) do
+  @doc false
+  def work(entries, reductions, milliseconds, full?, count, named) do
     known = for {pid, kind, delta, _queue} <- entries, is_integer(delta), do: {pid, kind, delta}
 
     # A sample stands for every process that isn't named.
@@ -111,10 +112,15 @@ defmodule Stampede.Probe.Work do
         add(acc, kind, delta * scale, scale)
       end)
 
+    # Scaled up from a sample, the kinds can add up to more work than the VM
+    # did, which would show shares past 100%, so they're brought back to it.
+    estimate = by_kind |> Enum.map(fn {_kind, {r, _p}} -> r end) |> Enum.sum()
+    fit = if estimate > reductions and reductions > 0, do: reductions / estimate, else: 1
+
     kinds =
       by_kind
-      |> Enum.map(fn {kind, {reductions, processes}} ->
-        %{kind: kind, reductions: round(reductions), processes: round(processes)}
+      |> Enum.map(fn {kind, {r, processes}} ->
+        %{kind: kind, reductions: round(r * fit), processes: round(processes)}
       end)
       |> Enum.sort_by(&(-&1.reductions))
 

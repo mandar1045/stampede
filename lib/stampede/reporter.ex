@@ -393,7 +393,15 @@ defmodule Stampede.Reporter do
   defp processes(1), do: "1 process"
   defp processes(count), do: "#{integer(count)} processes"
 
-  defp profile(%{functions: [_ | _] = functions} = profile) do
+  defp profile(%{functions: [_ | _]} = profile) do
+    if Stampede.Profile.enough_samples?(profile),
+      do: profile_lines(profile),
+      else: ["    where the busiest processes were: #{profile_size(profile)}, too few to say\n"]
+  end
+
+  defp profile(_none), do: []
+
+  defp profile_lines(%{functions: functions} = profile) do
     lines =
       for function <- Enum.take(functions, 3), function.self >= 0.01 do
         [
@@ -410,8 +418,6 @@ defmodule Stampede.Reporter do
       lines
     ]
   end
-
-  defp profile(_none), do: []
 
   # Shared with the HTML report.
   @doc false
