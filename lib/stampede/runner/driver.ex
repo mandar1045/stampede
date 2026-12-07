@@ -56,8 +56,7 @@ defmodule Stampede.Runner.Driver do
       })
 
     state = loop(state, Plan.duration(state.plan))
-    state = report(state, now() - state.started_at)
-    state = state |> stop_vus(Map.keys(state.vus)) |> finish()
+    state = state |> end_plan() |> finish()
     stop(state)
 
     final = %{duration: state.reported_at, rows: Metrics.rows(metrics)}
@@ -80,6 +79,21 @@ defmodule Stampede.Runner.Driver do
     else
       state
     end
+  end
+
+  # VUs that stop at once can still finish an iteration before the stop
+  # reaches them, so the plan's last second is reported once they're gone.
+  # Otherwise the run's totals would have iterations its timeline doesn't.
+  defp end_plan(%{graceful_stop: 0} = state) do
+    elapsed = now() - state.started_at
+    stop(state)
+    state = report(state, elapsed)
+    %{state | vus: %{}, idle: []}
+  end
+
+  defp end_plan(state) do
+    state = report(state, now() - state.started_at)
+    stop_vus(state, Map.keys(state.vus))
   end
 
   # After the plan, VUs still finishing an iteration get until their deadline,

@@ -14,7 +14,16 @@ defmodule Stampede.Runner.ReportingTest do
     assert first.metrics["nap"].count > 0
 
     in_timeline = result.timeline |> Enum.map(& &1.metrics["nap"].count) |> Enum.sum()
-    assert_in_delta in_timeline, result.metrics["nap"].count, 2
+    assert in_timeline == result.metrics["nap"].count
+  end
+
+  # The VUs stop after the plan's last second. What they did until they
+  # stopped, such as an iteration they had just finished, is in it too.
+  test "the timeline adds up to the run's totals when many VUs stop at once" do
+    result = Stampede.run(Custom, vus: 200, duration: 1_200)
+
+    in_timeline = result.timeline |> Enum.map(& &1.metrics["nap"].count) |> Enum.sum()
+    assert in_timeline == result.metrics["nap"].count
   end
 
   test "evaluates checks" do

@@ -160,6 +160,11 @@
   * `mix stampede.gen.crowd --out` into another directory writes a path to
     the model that works from there, and makes the directory. A scenario for
     channels alone no longer warns about `@base`
+  * A run's timeline adds up to its totals. When the plan ended, the VUs
+    were stopped after its last second was counted, so an iteration one
+    finished before the stop reached it was in the totals and in no second:
+    with 200 VUs, about 250 of 39,000. The last second is now counted once
+    they've stopped
 
 ## v1.4.0 (2026-11-08)
 
