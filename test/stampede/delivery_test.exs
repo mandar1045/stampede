@@ -54,7 +54,7 @@ defmodule Stampede.DeliveryTest do
     end
   end
 
-  describe "stamp_stream/3 and string markers" do
+  describe "stamp_stream/3, scan/1 and string markers" do
     test "each stream has an id of its own and counts from 1" do
       sender = Delivery.new_sender()
       {a1, sender} = Delivery.stamp_stream(sender, "room:a", %{"body" => "hi"})
@@ -93,7 +93,97 @@ defmodule Stampede.DeliveryTest do
         Delivery.stamp_stream(Delivery.new_sender(), "default", [1, 2])
       end
     end
+
+    test "scan finds markers anywhere in raw JSON, and nothing in other text" do
+      sender = Delivery.new_sender()
+      {payload, sender} = Delivery.stamp_stream(sender, "default", %{"body" => "hi"})
+      {second, _sender} = Delivery.stamp_stream(sender, "default", %{})
+      [id, 1, sent_at] = payload["_stampede"]
+
+      nested = JSON.encode!(%{"type" => "msg", "data" => payload})
+      assert Delivery.scan(nested) == [{id, 1, sent_at}]
+
+      batch = JSON.encode!([payload, second])
+      assert [{^id, 1, _}, {^id, 2, _}] = Delivery.scan(batch)
+
+      spaced = ~s({"_stampede" : [ #{id} , 7 , "#{sent_at}" ]})
+      assert Delivery.scan(spaced) == [{id, 7, sent_at}]
+
+      bad = [
+        "",
+        "hello",
+        ~s({"_stampede": "x"}),
+        ~s({"_stampede": [1, 0, 2]}),
+        ~s({"_stampede": [-1, 2, 3]}),
+        ~s({"_stampede": ["1, 2, 3]}),
+        ~s({"_stampede": [1, 2]}),
+        ~s({"_stampede": [1, 2, 3, 4]}),
+        ~s({"_stampede": [1.5, 2, 3]}),
+        ~s({"_stampede"),
+        ~s("_stampede" is a key)
+      ]
+
+      for text <- bad, do: assert(Delivery.scan(text) == [], "expected nothing in #{text}")
+
+      # Random JSON with markers at random depths: scan finds exactly them.
+      seed = :rand.uniform(1_000_000)
+      :rand.seed(:exsss, {seed, seed, seed})
+
+      for _case <- 1..String.to_integer(System.get_env("STAMPEDE_MODEL_CASES", "1000")) do
+        markers = for _ <- 0..:rand.uniform(4)//1, do: random_marker()
+        json = markers |> Enum.reduce(random_json(3), &bury(&2, &1)) |> JSON.encode!()
+
+        assert Enum.sort(Delivery.scan(json)) == Enum.sort(markers),
+               "seed #{seed}: #{json}"
+      end
+
+      # A broken marker doesn't hide a good one after it.
+      assert Delivery.scan(~s([{"_stampede": [1]}, {"_stampede": [5, 6, 7]}])) == [{5, 6, 7}]
+    end
   end
+
+  defp random_marker do
+    {:rand.uniform(9_007_199_254_740_991), :rand.uniform(100_000),
+     1_700_000_000_000_000 + :rand.uniform(1_000_000_000)}
+  end
+
+  defp random_json(0), do: Enum.random(["x", 1, 2.5, nil, true, "_stampede", "[1, 2, 3]"])
+
+  defp random_json(depth) do
+    case :rand.uniform(3) do
+      1 -> for i <- 1..:rand.uniform(3), into: %{}, do: {"k#{i}", random_json(depth - 1)}
+      2 -> for _ <- 1..:rand.uniform(3), do: random_json(depth - 1)
+      3 -> random_json(0)
+    end
+  end
+
+  # Puts a marker somewhere inside `json`, as a map of its own when there is
+  # no map to put it in on the way down. Markers as strings or numbers, at
+  # random, as forms and JSON send them.
+  defp bury(json, {sender, seq, sent_at}) do
+    marker =
+      if :rand.uniform(2) == 1,
+        do: [sender, seq, sent_at],
+        else: Enum.map([sender, seq, sent_at], &Integer.to_string/1)
+
+    put_somewhere(json, marker)
+  end
+
+  defp put_somewhere(map, marker) when is_map(map) and not is_map_key(map, "_stampede") do
+    if map_size(map) == 0 or :rand.uniform(2) == 1 do
+      Map.put(map, "_stampede", marker)
+    else
+      {key, value} = Enum.random(map)
+      Map.put(map, key, put_somewhere(value, marker))
+    end
+  end
+
+  defp put_somewhere([_ | _] = list, marker) do
+    index = :rand.uniform(length(list)) - 1
+    List.update_at(list, index, &put_somewhere(&1, marker))
+  end
+
+  defp put_somewhere(other, marker), do: [other, %{"_stampede" => marker}]
 
   describe "observe/2" do
     test "messages in order are only received" do

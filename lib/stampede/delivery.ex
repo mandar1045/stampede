@@ -108,6 +108,54 @@ defmodule Stampede.Delivery do
 
   def marker(_payload), do: :error
 
+  # The markers in a raw text frame, wherever the server put them, as
+  # `{sender, seq, sent_at}`. Frames without one cost a byte search.
+  def scan(text) when is_binary(text) do
+    quoted = ~s("#{@key}")
+
+    for {at, length} <- :binary.matches(text, quoted),
+        rest = binary_part(text, at + length, byte_size(text) - at - length),
+        {:ok, sender, seq, sent_at} <- [parse_marker(rest)],
+        do: {sender, seq, sent_at}
+  end
+
+  # Reads `: [sender, seq, sent_at]`, with any spaces, and numbers that may
+  # be quoted.
+  defp parse_marker(rest) do
+    with ":" <> rest <- skip_spaces(rest),
+         "[" <> rest <- skip_spaces(rest),
+         {sender, "," <> rest} <- parse_number(rest),
+         {seq, "," <> rest} when seq > 0 <- parse_number(rest),
+         {sent_at, "]" <> _rest} <- parse_number(rest) do
+      {:ok, sender, seq, sent_at}
+    else
+      _other -> :error
+    end
+  end
+
+  defp parse_number(text) do
+    {quote?, text} =
+      case skip_spaces(text) do
+        "\"" <> text -> {true, text}
+        text -> {false, text}
+      end
+
+    with {number, rest} <- Integer.parse(text),
+         true <- number >= 0,
+         {:ok, rest} <- close_quote(rest, quote?) do
+      {number, skip_spaces(rest)}
+    else
+      _other -> :error
+    end
+  end
+
+  defp close_quote("\"" <> rest, true), do: {:ok, rest}
+  defp close_quote(_rest, true), do: :error
+  defp close_quote(rest, false), do: {:ok, rest}
+
+  defp skip_spaces(<<c, rest::binary>>) when c in [?\s, ?\t, ?\n, ?\r], do: skip_spaces(rest)
+  defp skip_spaces(text), do: text
+
   # Takes in one tracked message from `sender` with `seq`. Returns the new
   # state of that sender on the topic, or `nil` if it was never heard, and
   # the counters to add, as `{name, amount}`.
