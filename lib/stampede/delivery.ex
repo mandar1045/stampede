@@ -141,15 +141,16 @@ defmodule Stampede.Delivery do
   ## Handing over to the VU's next socket
 
   # A socket whose connection dropped sends what it knew to the VU that owns
-  # it, inside a run. The VU's next socket picks it up when it connects.
-  def hand_over(owner, handover) do
-    send(owner, {__MODULE__, :handover, handover})
+  # it, inside a run. The VU's next socket of the same kind (`:channels` or
+  # `:ws`) picks it up when it connects.
+  def hand_over(owner, kind, handover) do
+    send(owner, {__MODULE__, :handover, kind, handover})
     :ok
   end
 
-  def take_handover do
+  def take_handover(kind) do
     receive do
-      {__MODULE__, :handover, handover} -> handover
+      {__MODULE__, :handover, ^kind, handover} -> handover
     after
       0 -> nil
     end

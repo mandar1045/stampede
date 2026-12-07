@@ -128,6 +128,7 @@ defmodule Stampede.TestApiController do
     |> WebSockAdapter.upgrade(Stampede.TestEchoSocket, nil, [])
     |> halt()
   end
+
 end
 
 # Echoes every frame, after a welcome, and closes when asked to.

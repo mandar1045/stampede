@@ -185,7 +185,7 @@ defmodule Stampede.Channels.DeliveryTest do
     assert count(m, "delivery.missed") == 0
     assert count(m, "delivery.lost") == 0
     assert count(m, "channel.rejoin") == 0
-    refute_received {Stampede.Delivery, :handover, _}
+    refute_received {Stampede.Delivery, :handover, _kind, _}
   end
 
   test "leaving a topic forgets it too", %{url: url, metrics: m, topic: t} do
@@ -215,7 +215,7 @@ defmodule Stampede.Channels.DeliveryTest do
     assert_receive {:DOWN, ^ref, :process, ^sender, _reason}, 5_000
 
     assert {:error, _reason} = Channels.connect("ws://127.0.0.1:1/socket")
-    assert_received {Stampede.Delivery, :handover, %{sender: %{seqs: %{^t => 1}}}}
+    assert_received {Stampede.Delivery, :handover, :channels, %{sender: %{seqs: %{^t => 1}}}}
   end
 
   test "a reconnected sender goes on counting where it was", %{url: url, topic: t} do

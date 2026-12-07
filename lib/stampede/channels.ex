@@ -136,7 +136,7 @@ defmodule Stampede.Channels do
     # Inside a run, a VU whose last socket dropped picks up what it knew, so
     # the messages missed while it was away are counted. A socket that fails
     # to connect gives it back for the next try.
-    handover = if Metrics.current(), do: Delivery.take_handover()
+    handover = if Metrics.current(), do: Delivery.take_handover(:channels)
 
     case Socket.start_link(uri, path, serializer, Keyword.put(opts, :handover, handover)) do
       {:ok, socket} ->
@@ -144,7 +144,7 @@ defmodule Stampede.Channels do
         {:ok, socket}
 
       {:error, reason} ->
-        if handover, do: Delivery.hand_over(self(), handover)
+        if handover, do: Delivery.hand_over(self(), :channels, handover)
         {:error, reason}
     end
   end

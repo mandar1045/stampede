@@ -158,7 +158,7 @@ defmodule Stampede.Channels.Socket do
     # such as when the rejoin failed and the iteration gave up: the VU's next
     # socket picks them up. The topics it's in, it leaves on purpose.
     if state.metrics && map_size(state.parked) > 0 do
-      Delivery.hand_over(state.owner, %{sender: state.sender, parked: state.parked})
+      Delivery.hand_over(state.owner, :channels, %{sender: state.sender, parked: state.parked})
     end
 
     _ = send_frame(state, {:close, 1000, ""})
@@ -375,7 +375,7 @@ defmodule Stampede.Channels.Socket do
     %{parked: parked} = park(state, topics, dropped_at)
 
     if map_size(parked) > 0 or map_size(state.sender.seqs) > 0 do
-      Delivery.hand_over(state.owner, %{sender: state.sender, parked: parked})
+      Delivery.hand_over(state.owner, :channels, %{sender: state.sender, parked: parked})
     end
 
     :ok
