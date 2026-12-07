@@ -21,6 +21,7 @@ defmodule Stampede.WebSocket.Client do
     :closed,
     :owner,
     :sender,
+    :keep,
     waiters: [],
     inbox: :queue.new(),
     inbox_size: 0,
@@ -54,7 +55,8 @@ defmodule Stampede.WebSocket.Client do
           websocket: websocket,
           metrics: metrics,
           owner: owner,
-          sender: Delivery.new_sender()
+          sender: Delivery.new_sender(),
+          keep: opts[:keep]
         }
 
         # A VU whose last connection dropped picks up what it knew, so the
@@ -194,12 +196,18 @@ defmodule Stampede.WebSocket.Client do
     _error -> false
   end
 
-  defp enqueue(%{inbox_size: @inbox_limit} = state, frame) do
+  defp enqueue(%{keep: keep} = state, frame) when keep != nil do
+    if matches?(keep, frame), do: add_to_inbox(state, frame), else: state
+  end
+
+  defp enqueue(state, frame), do: add_to_inbox(state, frame)
+
+  defp add_to_inbox(%{inbox_size: @inbox_limit} = state, frame) do
     Metrics.increment(state.metrics, "ws.messages.dropped")
     %{state | inbox: :queue.in(frame, :queue.drop(state.inbox))}
   end
 
-  defp enqueue(state, frame) do
+  defp add_to_inbox(state, frame) do
     %{state | inbox: :queue.in(frame, state.inbox), inbox_size: state.inbox_size + 1}
   end
 

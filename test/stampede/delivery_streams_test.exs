@@ -198,6 +198,22 @@ defmodule Stampede.DeliveryStreamsTest do
       assert count(m, "ws.reconnect") == 0
     end
 
+    test "keep: only keeps matching frames for await, and counts the rest",
+         %{metrics: m, room: room} do
+      {:ok, ws} =
+        WebSocket.connect(TestEndpoint.room_url(room),
+          keep: &String.contains?(elem(&1, 1), "keep")
+        )
+
+      Process.sleep(50)
+      for body <- ["skip", "keep", "skip"], do: :ok = WebSocket.send(ws, %{"body" => body})
+
+      eventually(fn -> count(m, "ws.messages") == 3 end)
+      assert {:ok, {:text, text}} = WebSocket.await(ws, 100)
+      assert text =~ "keep"
+      assert {:error, :timeout} = WebSocket.await(ws, 50)
+    end
+
     test "track needs a map and a boolean or stream name", %{room: room} do
       ws = ws!(room)
 
@@ -254,6 +270,16 @@ defmodule Stampede.DeliveryStreamsTest do
       # The receiver misses 4, 8, 12, 16 and 20; 20 comes after its last.
       eventually(fn -> count(m, "delivery.received") == 35 end)
       assert count(m, "delivery.lost") == 4
+    end
+
+    test "keep: only keeps matching diffs for await", %{metrics: m, room: room} do
+      {:ok, view} =
+        LiveView.connect(TestEndpoint.page_url("/chat/#{room}"), keep: fn _diff -> false end)
+
+      for _ <- 1..3, do: {:ok, nil} = LiveView.click(view, "say", %{}, track: true)
+
+      eventually(fn -> count(m, "delivery.received") == 3 end)
+      assert {:error, :timeout} = LiveView.await(view, 50)
     end
 
     test "push_event/3 in an event's reply counts", %{metrics: m, room: room} do

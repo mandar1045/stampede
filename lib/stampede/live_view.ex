@@ -97,6 +97,10 @@ defmodule Stampede.LiveView do
       `Stampede.HTTP` with its `:cookies` option, and adds to them, so a
       scenario can sign in over HTTP and then open a LiveView as that user.
       Defaults to `false`.
+    * `:keep` - a function that gets each diff the LiveView sends on its own
+      and returns whether to keep it for `await/2`. Other diffs are only
+      counted, which suits a VU that hears far more than it reads, such as
+      one that only checks deliveries. By default, the last 1,000 are kept.
     * `:max_redirects` - how many redirects to follow while loading the page,
       keeping the cookies they set. Defaults to `5`.
     * `:socket_path` - where the LiveView socket is mounted. Defaults to
@@ -116,6 +120,7 @@ defmodule Stampede.LiveView do
       Keyword.validate!(opts,
         headers: [],
         cookies: false,
+        keep: nil,
         max_redirects: 5,
         socket_path: "/live",
         timeout: 5_000,
@@ -136,6 +141,7 @@ defmodule Stampede.LiveView do
            Channels.connect(socket_url(page.url, opts[:socket_path]),
              params: params,
              headers: opts[:headers],
+             keep: opts[:keep],
              transport_opts: opts[:transport_opts]
            ) do
       join(socket, page.url, root, params, opts)

@@ -71,6 +71,10 @@ defmodule Stampede.WebSocket do
       `{"sec-websocket-protocol", "graphql-transport-ws"}`
     * `:connect_timeout` - how long to wait for the connection, in
       milliseconds. Defaults to `10_000`.
+    * `:keep` - a function that gets each frame and returns whether to keep
+      it for `await/2`. Other frames are only counted, which suits a VU that
+      hears far more than it reads. By default, the last 1,000 frames are
+      kept, whatever they are.
     * `:transport_opts` - options for `:gen_tcp` or `:ssl`, given to
       `Mint.HTTP.connect/4`
 
@@ -80,7 +84,8 @@ defmodule Stampede.WebSocket do
   """
   @spec connect(String.t(), keyword()) :: {:ok, t()} | {:error, term()}
   def connect(url, opts \\ []) when is_binary(url) do
-    opts = Keyword.validate!(opts, headers: [], connect_timeout: 10_000, transport_opts: [])
+    opts =
+      Keyword.validate!(opts, headers: [], connect_timeout: 10_000, keep: nil, transport_opts: [])
 
     uri = URI.parse(url)
 
