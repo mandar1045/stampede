@@ -171,6 +171,41 @@ defmodule Stampede.ChannelsTest do
       assert {:ok, %{"n" => 3}} = Channels.await(socket, "room:lobby", "shout", 100)
     end
 
+    @tag capture_log: true
+    test "ends when the channel crashes or closes, without waiting out its timeout",
+         %{socket: socket} do
+      waiting = Task.async(fn -> Channels.await(socket, "room:lobby", "shout", 10_000) end)
+      {:ok, _reply} = Channels.push(socket, "room:lobby", "ping")
+      started = System.monotonic_time(:millisecond)
+
+      assert {:error, :channel_crashed} = Channels.push(socket, "room:lobby", "crash")
+      assert {:error, :channel_crashed} = Task.await(waiting)
+      assert System.monotonic_time(:millisecond) - started < 1_000
+
+      {:ok, _reply} = Channels.join(socket, "room:lobby")
+      waiting = Task.async(fn -> Channels.await(socket, "room:lobby", "shout", 10_000) end)
+      {:ok, _reply} = Channels.push(socket, "room:lobby", "ping")
+
+      :ok = Channels.cast(socket, "room:lobby", "close", %{})
+      assert {:error, :channel_closed} = Task.await(waiting)
+    end
+
+    @tag capture_log: true
+    test "ends at once on a channel that crashed before it was called, until joined again",
+         %{socket: socket} do
+      :ok = Channels.cast(socket, "room:lobby", "shout", %{n: 1})
+      assert {:error, :channel_crashed} = Channels.push(socket, "room:lobby", "crash")
+
+      # What came before the crash is still there.
+      assert {:ok, %{"n" => 1}} = Channels.await(socket, "room:lobby", "shout", 10_000)
+      assert {:error, :channel_crashed} = Channels.await(socket, "room:lobby", "shout", 10_000)
+
+      {:ok, _reply} = Channels.join(socket, "room:lobby")
+      assert {:error, :timeout} = Channels.await(socket, "room:lobby", "shout", 50)
+      :ok = Channels.cast(socket, "room:lobby", "shout", %{n: 2})
+      assert {:ok, %{"n" => 2}} = Channels.await(socket, "room:lobby", "shout")
+    end
+
     test "treats a :match that raises as no match", %{socket: socket} do
       :ok = Channels.cast(socket, "room:lobby", "shout", %{n: 1})
 

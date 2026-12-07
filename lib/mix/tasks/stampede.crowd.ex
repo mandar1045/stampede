@@ -87,11 +87,18 @@ defmodule Mix.Tasks.Stampede.Crowd do
       "#{Float.round(model["rate"], 2)} sessions starting a second in all\n",
       "  steps per session: #{model["lengths"]["p50"]} at the median, ",
       "#{model["lengths"]["p90"]} at p90\n",
+      already_going(model["already_going"]),
       "  following a step costs the app about #{Float.round(model["step_cost_us"], 1)}µs of CPU\n",
       "  where sessions start:\n",
       top
     ]
   end
+
+  defp already_going(count) when is_integer(count) and count > 0 do
+    "  left out #{count} more that had started before the recording\n"
+  end
+
+  defp already_going(_count), do: []
 
   defp percent(share), do: "#{round(share * 100)}%"
 

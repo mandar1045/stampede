@@ -137,6 +137,25 @@
     the call to fill in for requests other than GET
   * `Stampede.LiveView.change/4` says which field changed, as a browser
     does, which `handle_event/3` gets as `"_target"`
+  * The probe works on an app that runs an older Elixir than the load test.
+    Its code, compiled by Elixir 1.20, called a function 1.19 doesn't have,
+    so the profiler crashed on Supabase Realtime, which runs 1.19. The runs
+    on Realtime are in `bench/realtime`
+  * `Stampede.Channels.await/4` returns `{:error, :channel_crashed}` or
+    `{:error, :channel_closed}` as soon as the server says the channel
+    crashed or closed, and from then until the topic is joined again,
+    instead of waiting out its timeout. On Realtime, users that join again
+    after a crash waited out their 10-second timeout first, and now join
+    again in 2.55s at p95
+  * Recording a crowd leaves out sessions that were already going when it
+    started, and says how many: one whose first step is a channel push, a
+    LiveView event or a patch can't have started there. Visitors walked from
+    one had no channel or page for their steps, and did nothing. On
+    Realtime, where people stay connected, a recording that began during a
+    ramp left out 28 of 100
+  * `mix stampede.gen.crowd --out` into another directory writes a path to
+    the model that works from there, and makes the directory. A scenario for
+    channels alone no longer warns about `@base`
 
 ## v1.4.0 (2026-11-08)
 

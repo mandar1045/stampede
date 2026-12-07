@@ -244,7 +244,7 @@ defmodule Stampede.Probe.Profiler do
   defp platform_module?(module) do
     cached({:platform, module}, fn ->
       case :application.get_application(module) do
-        {:ok, app} -> app in Work.platform_apps()
+        {:ok, app} -> :lists.member(app, Work.platform_apps())
         # Such as :erlang, which is loaded before any application.
         :undefined -> :code.which(module) == :preloaded
       end
@@ -255,7 +255,7 @@ defmodule Stampede.Probe.Profiler do
   defp own_module?(module) do
     cached({:own, module}, fn ->
       case :application.get_application(module) do
-        {:ok, app} -> app in Process.get(:own_apps, [])
+        {:ok, app} -> :lists.member(app, Process.get(:own_apps, []))
         :undefined -> false
       end
     end)

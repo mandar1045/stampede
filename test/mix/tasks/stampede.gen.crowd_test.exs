@@ -49,6 +49,18 @@ defmodule Mix.Tasks.Stampede.Gen.CrowdTest do
     assert {:ok, _quoted} = Code.string_to_quoted(source)
   end
 
+  test "finds the model from a scenario written in another directory", %{tmp_dir: dir} do
+    model = Path.join([dir, "results", "crowd.json"])
+    File.mkdir_p!(Path.dirname(model))
+    File.write!(model, JSON.encode!(@model))
+    scenario = Path.join([dir, "loadtest", "crowd.exs"])
+
+    capture_io(fn -> Mix.Tasks.Stampede.Gen.Crowd.run([model, "--out", scenario]) end)
+
+    assert File.read!(scenario) =~ ~s|@model Path.join(__DIR__, "../results/crowd.json")|
+    assert Path.expand("../results/crowd.json", Path.dirname(scenario)) == model
+  end
+
   test "raises without a model" do
     assert_raise Mix.Error, ~r/Expected the model's file/, fn ->
       Mix.Tasks.Stampede.Gen.Crowd.run([])

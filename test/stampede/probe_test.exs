@@ -20,6 +20,59 @@ defmodule Stampede.ProbeTest do
              Enum.filter(result.timeline, &Map.has_key?(&1, :server))
   end
 
+  # The probe's modules are compiled by the load test's Elixir and run on the
+  # app's, which can be older. Elixir 1.20 compiles `x in list` into a call to
+  # Enum.__in__/2, which 1.19 doesn't have, so the profiler broke on a 1.19
+  # app. Helpers like that belong to the compiler of one version, and the only
+  # Stampede code the modules may call is their own.
+  test "the code loaded on the app calls no compiler helpers, and only itself of Stampede" do
+    shipped = Stampede.Probe.modules()
+
+    calls =
+      for module <- shipped,
+          {^module, binary, _file} = :code.get_object_code(module),
+          {:ok, {_, [imports: imports]}} = :beam_lib.chunks(binary, [:imports]),
+          {called, function, arity} <- imports,
+          String.starts_with?(Atom.to_string(called), "Elixir."),
+          uniq: true,
+          do: {called, function, arity}
+
+    assert calls != []
+
+    helpers =
+      Enum.filter(calls, fn {_, function, _} -> String.starts_with?("#{function}", "__") end)
+
+    assert helpers == []
+
+    stampede =
+      Enum.filter(calls, fn {called, _, _} ->
+        String.starts_with?("#{called}", "Elixir.Stampede.")
+      end)
+
+    assert stampede -- Enum.filter(stampede, fn {called, _, _} -> called in shipped end) == []
+  end
+
+  test "samples the processes of an app too big to scan whole" do
+    parent = self()
+    extra = 20_001 - :erlang.system_info(:process_count)
+
+    pids =
+      for _ <- 1..max(extra, 1) do
+        spawn(fn -> receive(do: (:stop -> send(parent, :stopped))) end)
+      end
+
+    try do
+      first = Stampede.Probe.Work.scan(Stampede.Probe.Work.new())
+      Process.sleep(50)
+      {work, _queues, busiest, _state} = Stampede.Probe.Work.scan(elem(first, 3))
+
+      assert [_ | _] = work.kinds
+      assert is_list(busiest)
+    after
+      Enum.each(pids, &send(&1, :stop))
+    end
+  end
+
   test "has no :server without a probe" do
     result = Stampede.run(Observed, vus: 1, duration: 100)
 

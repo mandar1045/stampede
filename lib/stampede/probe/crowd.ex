@@ -167,7 +167,7 @@ defmodule Stampede.Probe.Crowd do
         key = elem(row, 0),
         match?({:t, _, _}, key) or match?({:p, _, _, _}, key) or match?({:step, _}, key) or
           match?({:arrival, _}, key) or match?({:length, _}, key) or
-          key in [:started, :events, :sessions, :ignored],
+          key in [:started, :events, :sessions, :ignored, :already_going],
         do: row
   end
 
@@ -522,21 +522,31 @@ defmodule Stampede.Probe.Crowd do
             nil -> :ets.lookup(table, {:skip, session}) == [] and sampled?(config, key)
           end
 
-        if not follow? do
-          if room?(table), do: :ets.insert(table, {{:skip, session}, at})
-        else
-          bump(table, :events, 1)
-          :ets.insert_new(table, {{:step, name}, info})
+        cond do
+          not follow? ->
+            if room?(table), do: :ets.insert(table, {{:skip, session}, at})
 
-          if total(table, :active) < @max_sessions do
-            bump(table, :sessions, 1)
-            bump(table, :active, 1)
-            bump(table, {:arrival, div(at - started(table), 60_000)}, 1)
-            transition(table, :start, name, nil)
-            :ets.insert(table, {{:session, session}, name, at, at, 1})
-          else
-            bump(table, :ignored, 1)
-          end
+          # A push, an event or a patch needs a join or a page first, so its
+          # session started before the recording did. Its start isn't known,
+          # nor its length, and visitors walked from it would have no channel
+          # or page for their steps, so it's left out, all of it.
+          carried == nil and info.kind in ["push", "event", "patch"] ->
+            bump(table, :already_going, 1)
+            if room?(table), do: :ets.insert(table, {{:skip, session}, at})
+
+          true ->
+            bump(table, :events, 1)
+            :ets.insert_new(table, {{:step, name}, info})
+
+            if total(table, :active) < @max_sessions do
+              bump(table, :sessions, 1)
+              bump(table, :active, 1)
+              bump(table, {:arrival, div(at - started(table), 60_000)}, 1)
+              transition(table, :start, name, nil)
+              :ets.insert(table, {{:session, session}, name, at, at, 1})
+            else
+              bump(table, :ignored, 1)
+            end
         end
     end
 

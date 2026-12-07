@@ -34,7 +34,9 @@ defmodule Stampede.Channels.Socket do
     # topics lost with a dropped connection or channel, with when, until the
     # topic is joined again.
     heard: %{},
-    parked: %{}
+    parked: %{},
+    # Topics the server crashed or closed, with which, until joined again.
+    ended: %{}
   ]
 
   def start_link(uri, path, serializer, opts) do
@@ -146,6 +148,9 @@ defmodule Stampede.Channels.Socket do
     case take_message(state, topic, event, match) do
       {:ok, message, state} ->
         {:reply, {:ok, message.payload}, state}
+
+      :error when is_map_key(state.ended, topic) ->
+        {:reply, {:error, state.ended[topic]}, state}
 
       :error ->
         timer = start_timer({:await_timeout, from}, timeout)
@@ -311,6 +316,10 @@ defmodule Stampede.Channels.Socket do
       end)
 
     if state.joins[topic] == join_ref do
+      # Nothing more comes on the topic until it's joined again, so whoever
+      # waits for it hears so now, as when the connection drops.
+      reason = if event == "phx_error", do: :channel_crashed, else: :channel_closed
+      state = end_waiters(%{state | ended: Map.put(state.ended, topic, reason)}, topic, reason)
       park(%{state | pending: pending, joins: Map.delete(state.joins, topic)}, [topic])
     else
       %{state | pending: pending}
@@ -320,6 +329,17 @@ defmodule Stampede.Channels.Socket do
   defp handle_message(message, state) do
     Metrics.increment(state.metrics, "channel.messages")
     deliver(message, track_delivery(message, state))
+  end
+
+  defp end_waiters(state, topic, reason) do
+    {ended, waiters} = Enum.split_with(state.waiters, &(elem(&1, 1) == topic))
+
+    for {from, _topic, _event, _match, timer} <- ended do
+      cancel_timer(timer)
+      GenServer.reply(from, {:error, reason})
+    end
+
+    %{state | waiters: waiters}
   end
 
   defp track_delivery(_message, %{metrics: nil} = state), do: state
@@ -477,7 +497,7 @@ defmodule Stampede.Channels.Socket do
 
   defp track_join(state, %{kind: :join, topic: topic, ref: ref} = request, {:ok, _response}) do
     if request.dropped_at, do: record_time(state, "channel.rejoin", request.dropped_at)
-    %{state | joins: Map.put(state.joins, topic, ref)}
+    %{state | joins: Map.put(state.joins, topic, ref), ended: Map.delete(state.ended, topic)}
   end
 
   defp track_join(state, %{kind: kind, topic: topic} = request, _result)

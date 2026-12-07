@@ -42,7 +42,11 @@ with visitors reading its feed and chatting. Record your own app for longer,
 an hour or a day, at a time of day you want to load test for:
 
   * `--for` - how long to record. It stops then on your app's node, even if
-    the task has gone away.
+    the task has gone away. Sessions still going at the end are over there,
+    so record for much longer than people stay. Sessions that were already
+    going when it started are left out, and counted in the summary, as
+    their start isn't known: one whose first step is a channel push, a
+    LiveView event or a patch can't have started there.
   * `--sample` - the share of sessions to follow, 10% by default. A session
     is either followed all the way or not at all.
   * `--idle` - how long a session can go without a step before it's over,
@@ -143,8 +147,9 @@ pages after are theirs, and each new visitor starts with none. A LiveView
 event that sends the visitor to another page, as saving a form often does,
 counts as handled, and the next step goes on from there.
 
-Visitors who were already partway through when the recording started begin
-where it first saw them, such as on a page behind a login. In your app,
+Visitors who were already partway through when the recording started, and
+were first seen on a page, begin there, as a page can be where a visit
+starts, such as one behind a login. In your app,
 they'd have come back with a cookie that kept them logged in, so give them
 one: log them in before their first page that needs it.
 

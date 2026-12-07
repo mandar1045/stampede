@@ -110,6 +110,7 @@ defmodule Stampede.TestChannel do
   def handle_in("fail", _payload, socket), do: {:reply, {:error, %{reason: "failed"}}, socket}
   def handle_in("silent", _payload, socket), do: {:noreply, socket}
   def handle_in("crash", _payload, _socket), do: raise("boom")
+  def handle_in("close", _payload, socket), do: {:stop, :normal, socket}
 
   def handle_in("shout", payload, socket) do
     broadcast!(socket, "shout", payload)

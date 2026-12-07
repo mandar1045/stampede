@@ -101,7 +101,7 @@ defmodule Stampede.Probe.Chaos do
   defp reconnect(_other, 0), do: :ok
 
   defp reconnect(other, tries) do
-    if other in Node.list(:connected) or Node.connect(other) == true do
+    if :lists.member(other, Node.list(:connected)) or Node.connect(other) == true do
       :ok
     else
       Process.sleep(200)

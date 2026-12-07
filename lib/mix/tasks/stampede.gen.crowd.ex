@@ -42,7 +42,10 @@ defmodule Mix.Tasks.Stampede.Gen.Crowd do
 
     model = model_file |> File.read!() |> JSON.decode!()
     out = opts[:out] || Path.join(Path.dirname(model_file), "crowd.exs")
-    relative = Path.relative_to(Path.expand(model_file), Path.dirname(Path.expand(out)))
+
+    relative =
+      Path.relative_to(Path.expand(model_file), Path.dirname(Path.expand(out)), force: true)
+
     scale = opts[:scale] || 1
     scale = if scale == trunc(scale), do: trunc(scale), else: scale
 
@@ -56,6 +59,7 @@ defmodule Mix.Tasks.Stampede.Gen.Crowd do
       Mix.raise("Didn't write #{out}")
     end
 
+    File.mkdir_p!(Path.dirname(out))
     File.write!(out, source)
 
     Mix.shell().info(

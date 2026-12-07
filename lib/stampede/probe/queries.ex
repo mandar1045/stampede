@@ -66,7 +66,7 @@ defmodule Stampede.Probe.Queries do
       [] ->
         own? =
           case :application.get_application(module) do
-            {:ok, app} -> app in own
+            {:ok, app} -> Enum.member?(own, app)
             :undefined -> false
           end
 

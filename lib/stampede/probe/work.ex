@@ -100,7 +100,9 @@ defmodule Stampede.Probe.Work do
 
     # A sample stands for every process that isn't named.
     {sampled, exact} =
-      Enum.split_with(known, fn {pid, _kind, _delta} -> not full? and pid not in named end)
+      Enum.split_with(known, fn {pid, _kind, _delta} ->
+        not full? and not MapSet.member?(named, pid)
+      end)
 
     scale = if sampled == [], do: 1, else: max(count - MapSet.size(named), 0) / length(sampled)
 
@@ -148,7 +150,7 @@ defmodule Stampede.Probe.Work do
   defp named, do: for(name <- Process.registered(), pid = Process.whereis(name), do: pid)
 
   defp sample(seen, named) do
-    kept = for {pid, _} <- seen, pid not in named, do: pid
+    kept = for {pid, _} <- seen, not :lists.member(pid, named), do: pid
     kept = kept |> Enum.shuffle() |> Enum.drop(@refresh) |> Enum.take(@sample)
     others = Process.list() |> Enum.take_random(@sample - length(kept) + length(named))
     kept ++ others
@@ -224,7 +226,7 @@ defmodule Stampede.Probe.Work do
   # Phoenix endpoint, which its dependencies don't.
   def own_apps do
     for {app, _description, _version} <- Application.loaded_applications(),
-        app not in @platform,
+        not :lists.member(app, @platform),
         own_app?(app),
         do: app
   end

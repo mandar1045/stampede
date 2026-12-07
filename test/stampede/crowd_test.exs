@@ -68,6 +68,30 @@ defmodule Stampede.CrowdTest do
     assert model["step_cost_us"] > 0 and model["step_cost_us"] < 100
   end
 
+  test "leaves out sessions that started before the recording, as their start isn't known" do
+    url = Stampede.TestEndpoint.socket_url()
+    {:ok, early} = Stampede.Channels.connect(url)
+    {:ok, _reply} = Stampede.Channels.join(early, "room:lobby")
+
+    model =
+      record(fn ->
+        {:ok, _reply} = Stampede.Channels.push(early, "room:lobby", "ping")
+        {:ok, late} = Stampede.Channels.connect(url)
+        {:ok, _reply} = Stampede.Channels.join(late, "room:lobby")
+        {:ok, _reply} = Stampede.Channels.push(late, "room:lobby", "ping")
+        {:ok, _reply} = Stampede.Channels.push(early, "room:lobby", "ping")
+        Stampede.Channels.close(late)
+      end)
+
+    Stampede.Channels.close(early)
+
+    assert model["sessions"] == 1
+    assert model["already_going"] == 1
+    assert transitions(model, "start") == %{"join room:*" => 1}
+    assert transitions(model, "join room:*") == %{"push room:* ping" => 1}
+    assert model["events"] == 2
+  end
+
   test "keeps the pauses before each step" do
     model =
       record(fn ->
@@ -360,5 +384,43 @@ defmodule Stampede.CrowdTest do
     assert replay.errors == []
     assert replay.metrics["http.request"].count > 0
     assert replay.metrics["live.join"].count > 0
+  end
+
+  test "writes a scenario for channels alone that compiles without warnings" do
+    model = %{
+      "rate" => 2.5,
+      "sessions" => 10,
+      "seconds" => 40,
+      "sample" => 0.1,
+      "start" => [%{"to" => "join realtime:*", "p" => 1.0, "count" => 10}],
+      "transitions" => %{
+        "join realtime:*" => [%{"to" => "push realtime:* broadcast", "p" => 1.0, "count" => 10}],
+        "push realtime:* broadcast" => [%{"to" => "end", "p" => 1.0, "count" => 10}]
+      },
+      "lengths" => %{"p50" => 2, "p90" => 2, "p99" => 2, "max" => 2},
+      "steps" => %{
+        "join realtime:*" => %{"kind" => "join", "path" => "/socket", "topic" => "realtime:*"},
+        "push realtime:* broadcast" => %{
+          "kind" => "push",
+          "topic" => "realtime:*",
+          "event" => "broadcast",
+          "params" => %{"type" => "string", "payload" => %{"n" => "number"}}
+        }
+      }
+    }
+
+    source =
+      Crowd.to_scenario(model, Stampede.CrowdTest.Channels, "crowd.json",
+        base_url: "http://localhost:4000",
+        scale: 1
+      )
+
+    assert source =~ ~s|@socket "ws://localhost:4000"|
+    refute source =~ "@base"
+
+    warnings =
+      ExUnit.CaptureIO.capture_io(:stderr, fn -> Code.compile_string(source, "crowd.exs") end)
+
+    assert warnings == ""
   end
 end

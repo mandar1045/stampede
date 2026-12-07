@@ -146,6 +146,8 @@ defmodule Stampede.Crowd do
       "sessions" => sessions,
       "events" => value(rows, :events),
       "ignored" => value(rows, :ignored),
+      # Sessions followed from the middle, as they started before the recording.
+      "already_going" => value(rows, :already_going),
       # The CPU it took to follow a step, timed on the app's node.
       "step_cost_us" => value(rows, :step_cost) / 1_000,
       "steps" => for({{:step, name}, info} <- rows, into: %{}, do: {name, stringify(info)}),
@@ -258,7 +260,7 @@ defmodule Stampede.Crowd do
       #
     #{comment("The recording kept the names of routes, events and topics, never the values in them. Where a step needs one, it says CHANGE_ME.")}
 
-      @base #{inspect(base)}#{socket_attribute(steps, base)}
+    #{attributes(steps, base)}
       @model Path.join(__DIR__, #{inspect(model_path)})
 
       @impl true
@@ -286,10 +288,19 @@ defmodule Stampede.Crowd do
     Code.format_string!(source) |> IO.iodata_to_binary() |> Kernel.<>("\n")
   end
 
-  defp socket_attribute(steps, base) do
-    if Enum.any?(steps, &match?({_name, %{"kind" => "join"}}, &1)),
-      do: "\n  @socket #{inspect(String.replace_prefix(base, "http", "ws"))}",
-      else: ""
+  # Where the app is, for the kinds of steps the model has: pages and
+  # requests need @base, and channels @socket.
+  defp attributes(steps, base) do
+    kinds = MapSet.new(steps, fn {_name, info} -> info["kind"] end)
+
+    [
+      if(Enum.any?(["http", "live"], &(&1 in kinds)), do: "  @base #{inspect(base)}"),
+      if("join" in kinds,
+        do: "  @socket #{inspect(String.replace_prefix(base, "http", "ws"))}"
+      )
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join("\n")
   end
 
   # Text as comment lines that fit in the scenario.

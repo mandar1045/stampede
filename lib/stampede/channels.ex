@@ -236,7 +236,12 @@ defmodule Stampede.Channels do
   its payload.
 
   Messages that arrived before the call are looked at first, oldest first.
-  Returns `{:error, :timeout}` if no such message arrives in time.
+  Returns `{:error, :timeout}` if no such message arrives in time. When the
+  server says the channel crashed or closed, it returns
+  `{:error, :channel_crashed}` or `{:error, :channel_closed}` at once, as
+  nothing more comes on the topic until it's joined again. When the
+  connection drops while it waits, it returns `{:error, {:closed, reason}}`,
+  and once the connection is gone, `{:error, :closed}`.
 
   The last argument is a timeout in milliseconds, or a list of options:
 

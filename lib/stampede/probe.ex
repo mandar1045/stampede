@@ -16,6 +16,10 @@ defmodule Stampede.Probe do
   @stop_timeout 12_000
 
   # Starts an agent on each of `nodes`, sending to the calling process.
+  # The modules loaded on the app's nodes, compiled by the Elixir the load
+  # test runs on, which may be newer than the app's.
+  def modules, do: @modules
+
   def start(nil), do: %{}
 
   def start(nodes) do
