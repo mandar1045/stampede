@@ -23,6 +23,12 @@ defmodule Stampede.TestEndpoint do
     "ws://127.0.0.1:#{port}/api/echo-socket"
   end
 
+  def room_url(room, query \\ []) do
+    {:ok, {_ip, port}} = server_info(:http)
+    query = URI.encode_query([{"room", room} | query])
+    "ws://127.0.0.1:#{port}/api/room-socket?#{query}"
+  end
+
   def page_url(path) do
     {:ok, {_ip, port}} = server_info(:http)
     "http://127.0.0.1:#{port}#{path}"

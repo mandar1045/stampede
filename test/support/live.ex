@@ -42,6 +42,7 @@ defmodule Stampede.TestRouter do
     get "/fail", Stampede.TestApiController, :fail
     get "/close", Stampede.TestApiController, :close
     get "/echo-socket", Stampede.TestApiController, :echo_socket
+    get "/room-socket", Stampede.TestApiController, :room_socket
     get "/cookies", Stampede.TestApiController, :cookies
     get "/cookies/set", Stampede.TestApiController, :set_cookie
     get "/cookies/forget", Stampede.TestApiController, :forget_cookie
@@ -130,6 +131,72 @@ defmodule Stampede.TestApiController do
     |> halt()
   end
 
+  def room_socket(conn, params) do
+    drop_every = if params["drop_every"], do: String.to_integer(params["drop_every"])
+    state = %{room: params["room"], drop_every: drop_every}
+
+    conn
+    |> WebSockAdapter.upgrade(Stampede.TestRoomSocket, state, [])
+    |> halt()
+  end
+end
+
+# A chat room over a raw WebSocket. Each JSON message is sent to everyone in
+# the room, inside an envelope of the server's own, so the delivery marker
+# ends up nested. A socket that joined with drop_every skips every n-th
+# tracked message, "twice" sends a message two times, and "drop_me" ends
+# the connection from the server.
+defmodule Stampede.TestRoomSocket do
+  @behaviour WebSock
+
+  @impl true
+  def init(state) do
+    :ok = Phoenix.PubSub.subscribe(Stampede.TestPubSub, "ws_room:" <> state.room)
+    {:ok, state}
+  end
+
+  @impl true
+  def handle_in({"drop_me", [opcode: :text]}, state), do: {:stop, :dropped, 1011, state}
+
+  def handle_in({text, [opcode: :text]}, state) do
+    message = JSON.decode!(text)
+    times = if message["twice"], do: 2, else: 1
+
+    for _ <- 1..times do
+      Phoenix.PubSub.broadcast(
+        Stampede.TestPubSub,
+        "ws_room:" <> state.room,
+        {:room_message, %{"type" => "msg", "data" => message}}
+      )
+    end
+
+    {:ok, state}
+  end
+
+  def handle_in(_frame, state), do: {:ok, state}
+
+  @impl true
+  def handle_info({:room_message, envelope}, state) do
+    seq =
+      case envelope["data"]["_stampede"] do
+        [_sender, seq, _sent_at] -> seq
+        _other -> nil
+      end
+
+    if state.drop_every && seq && rem(seq, state.drop_every) == 0 do
+      {:ok, state}
+    else
+      # Counted on the server, to check the delivery check against.
+      key = "ws_room:" <> state.room
+      :ets.update_counter(:stampede_test_pushes, key, 1, {key, 0})
+      {:push, {:text, JSON.encode!(envelope)}, state}
+    end
+  end
+
+  def handle_info(_message, state), do: {:ok, state}
+
+  @impl true
+  def terminate(_reason, _state), do: :ok
 end
 
 # Echoes every frame, after a welcome, and closes when asked to.
