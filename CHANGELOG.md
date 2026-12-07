@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## v1.5.0 (2026-12-07)
+
+A load test that only counts errors can pass while users lose messages, so
+this release looks past the errors. It checks that every message reached
+everyone in the room, shows where your app spends its time and which
+queries it runs, breaks the app on purpose under load to see what users go
+through, records how your real users move through the app to replay them,
+and runs in CI to catch a pull request that made things slower. I tried it
+all on Supabase Realtime, a real two-node cluster, which found five bugs in
+Stampede before you could, and at 100,000 users on AWS.
 
   * A CI gate. Stampede's GitHub Action (`uses: mandar1045/stampede@v1.5.0`)
     load tests a pull request and the branch it goes into, in the same job,

@@ -5,7 +5,7 @@ if Code.ensure_loaded?(Kino) do
 
     Add Stampede and Kino to a notebook:
 
-        Mix.install([{:stampede, "~> 1.4"}, {:kino, "~> 0.14"}])
+        Mix.install([{:stampede, "~> 1.5"}, {:kino, "~> 0.14"}])
 
     Then pick **Load test** from the **+ Smart** menu. It asks what to load
     test, such as a page, a LiveView, a channel or an AI chat API, and how

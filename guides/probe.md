@@ -266,7 +266,7 @@ to the app's dependencies, in the environments where you load test it, and
 its page to the dashboard's route:
 
 ```elixir
-{:stampede, "~> 1.4", only: [:dev, :test]}
+{:stampede, "~> 1.5", only: [:dev, :test]}
 ```
 
 ```elixir

@@ -55,7 +55,7 @@ $ mix igniter.install stampede
 Or add it yourself, and you'll need Elixir 1.18 or newer:
 
 ```elixir
-{:stampede, "~> 1.4", only: [:dev, :test]}
+{:stampede, "~> 1.5", only: [:dev, :test]}
 ```
 
 A scenario is a module with a `run/1`, which each VU calls over and over.
@@ -319,7 +319,7 @@ fill in what to test, a page, a LiveView, a channel or an AI chat API, and how
 many users, and it writes and runs the scenario:
 
 ```elixir
-Mix.install([{:stampede, "~> 1.4"}, {:kino, "~> 0.14"}])
+Mix.install([{:stampede, "~> 1.5"}, {:kino, "~> 0.14"}])
 ```
 
 ![The Load test smart cell in Livebook: what to load test, how many users, and the app's node to probe](https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/livebook-smart-cell-form.png)
@@ -528,7 +528,7 @@ Phoenix server does. Start a node on each extra machine and pass
 `--nodes worker@host`. VUs are split evenly and the metrics merged. The
 [guide](https://stampede.hexdocs.pm/distributed.html) covers networks.
 
-**A plain script.** `Mix.install([{:stampede, "~> 1.4"}])` and
+**A plain script.** `Mix.install([{:stampede, "~> 1.5"}])` and
 `Stampede.run(Lobby, vus: 100, duration: [minute: 1])` work without a Mix
 project.
 
