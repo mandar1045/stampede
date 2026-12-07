@@ -1,7 +1,20 @@
 defmodule Stampede.Runner do
   @moduledoc false
 
-  alias Stampede.{Dashboard, Limit, Metrics, Plan, Probe, Reporter, Result, Thresholds}
+  alias Stampede.{
+    Baseline,
+    Chaos,
+    Dashboard,
+    Limit,
+    Metrics,
+    Plan,
+    Probe,
+    Profile,
+    Reporter,
+    Result
+  }
+
+  alias Stampede.Thresholds
   alias Stampede.Runner.Driver
 
   @options [
@@ -16,11 +29,100 @@ defmodule Stampede.Runner do
     find_limit: nil,
     nodes: nil,
     probe: nil,
+    profile: nil,
+    chaos: nil,
     progress: false
   ]
 
   def run(scenario, opts) when is_atom(scenario) and is_list(opts) do
-    scenario |> prepare_run(opts) |> execute(false)
+    {ci, opts} = Keyword.split(opts, [:repeat, :baseline, :regression])
+    run = prepare_run(scenario, opts)
+
+    result =
+      case ci[:repeat] do
+        nil ->
+          execute(run, false)
+
+        repeat when is_integer(repeat) and repeat > 0 ->
+          repeat(run, repeat)
+
+        other ->
+          raise ArgumentError, "expected :repeat to be a positive integer, got: #{inspect(other)}"
+      end
+
+    with_baseline(result, run, ci[:baseline], ci[:regression])
+  end
+
+  # Runs it once to warm up, then `count` times, as one result of their
+  # medians, so one slow run doesn't decide.
+  defp repeat(run, count) do
+    if run.limit || run.chaos != [] do
+      raise ArgumentError, "expected :repeat without :find_limit or :chaos"
+    end
+
+    if run.opts[:progress], do: IO.puts("Warming up #{inspect(run.scenario)}")
+    _warm_up = execute(run, false)
+
+    results =
+      for number <- 1..count do
+        if run.opts[:progress], do: IO.puts("Run #{number} of #{count}")
+        execute(run, false)
+      end
+
+    combined = Baseline.combine(results)
+    thresholds = Thresholds.evaluate(run.thresholds, combined.metrics)
+    %{combined | thresholds: thresholds, passed?: Enum.all?(thresholds, & &1.passed?)}
+  end
+
+  # Checks the result against a baseline run, with the thresholds relative
+  # to it, and the default rule for the rest, `:regression` percent, 20 by
+  # default. The baseline is a result, or a file of them written with --out.
+  defp with_baseline(result, run, nil, _regression) do
+    if run.relative == [],
+      do: result,
+      else: %{result | baseline: %{file: nil, checks: [], passed?: true}}
+  end
+
+  defp with_baseline(result, run, baseline, regression) do
+    {file, runs} = baseline!(baseline)
+    name = inspect(run.scenario)
+
+    case Enum.find(runs, &(&1["scenario"] == name)) do
+      nil ->
+        %{result | baseline: %{file: file, checks: [], passed?: true}}
+
+      base ->
+        default = Baseline.percent!(if regression == nil, do: 20, else: regression)
+        checks = Baseline.check(result, base, run.relative, default)
+
+        checks =
+          Enum.map(checks, &Map.update!(&1, :status, fn status -> Atom.to_string(status) end))
+
+        passed? = not Enum.any?(checks, &(&1.status == "slower"))
+
+        %{
+          result
+          | baseline: %{file: file, checks: checks, passed?: passed?},
+            passed?: result.passed? and passed?
+        }
+    end
+  end
+
+  defp baseline!(%Result{} = result) do
+    {nil, [result |> Reporter.to_json() |> JSON.decode!()]}
+  end
+
+  defp baseline!(path) when is_binary(path) do
+    case File.read(path) do
+      {:ok, json} -> {path, json |> JSON.decode!() |> List.wrap()}
+      {:error, _reason} -> {path, []}
+    end
+  end
+
+  defp baseline!(other) do
+    raise ArgumentError,
+          "expected :baseline to be a result, or the path of a file written with --out, got: " <>
+            inspect(other)
   end
 
   # Every scenario is checked and set up before any of them starts, so they
@@ -43,13 +145,16 @@ defmodule Stampede.Runner do
       raise ArgumentError, "expected #{inspect(scenario)} to implement Stampede.Scenario"
     end
 
+    given = opts
+
     opts =
       scenario
       |> default_options()
       |> Keyword.merge(opts, &merge_option/3)
       |> Keyword.validate!(@options)
 
-    thresholds = Thresholds.normalize(opts[:thresholds])
+    {thresholds, relative} = Baseline.split_thresholds(opts[:thresholds] || [])
+    thresholds = Thresholds.normalize(thresholds)
     limit = if opts[:find_limit], do: Limit.new!(opts[:find_limit], thresholds)
 
     plan =
@@ -59,6 +164,9 @@ defmodule Stampede.Runner do
     Enum.each(nodes, &prepare!(&1, scenario))
     warn_limits(scenario, plan, nodes)
     graceful_stop = Plan.milliseconds!(opts[:graceful_stop])
+    probe? = opts[:probe] not in [nil, []]
+    profile = Profile.options!(opts[:profile], probe?, limit != nil, plan)
+    chaos = chaos!(scenario, given[:chaos], opts, limit)
     data = if function_exported?(scenario, :setup, 1), do: scenario.setup(opts)
 
     %{
@@ -69,8 +177,33 @@ defmodule Stampede.Runner do
       limit: limit,
       nodes: nodes,
       graceful_stop: graceful_stop,
+      profile: profile,
+      chaos: chaos,
+      relative: relative,
       data: data
     }
+  end
+
+  # A scenario's chaos actions are only taken when the run asks for them,
+  # so running a scenario never breaks an app by surprise.
+  defp chaos!(scenario, given, opts, limit) do
+    own = Keyword.get(default_options(scenario), :chaos)
+
+    if given in [nil, false] and own not in [nil, []] do
+      IO.puts(
+        :stderr,
+        "Skipping the #{length(List.wrap(own))} chaos actions of #{inspect(scenario)}, " <>
+          "run with --chaos, or chaos: true, to take them"
+      )
+    end
+
+    actions = Chaos.new!(given, own, opts[:probe])
+
+    if actions != [] and limit do
+      raise ArgumentError, "expected :chaos without :find_limit, as chaos is run at a set load"
+    end
+
+    actions
   end
 
   defp execute(run, named?) do
@@ -125,6 +258,16 @@ defmodule Stampede.Runner do
           server_rows: %{},
           lost: [],
           queues: [],
+          profile: run.profile,
+          windows: [],
+          profiles: %{},
+          marks: %{},
+          statements: %{},
+          pending_work: [],
+          pending_profile: [],
+          chaos: run.chaos,
+          taken: [],
+          recent: [],
           named?: named?,
           limit: run.limit,
           running: drivers,
@@ -148,15 +291,71 @@ defmodule Stampede.Runner do
         Process.flag(:priority, priority)
       end
 
-    lost_rows = state.server_rows |> Map.take(state.lost) |> Map.values()
-    server_rows = lost_rows ++ Probe.stop(Map.drop(probes, state.lost), state.server_rows)
+    state = await_chaos(state)
+
+    lost_done =
+      for {_pid, rows} <- Map.take(state.server_rows, state.lost),
+          do: Map.put(rows, :profiles, [])
+
+    done = lost_done ++ Probe.stop(Map.drop(probes, state.lost), state.server_rows)
+    # What came in after the run stopped listening: profiles that were under
+    # way, and the last step's queries.
+    state =
+      for probe <- done, {ref, profile} <- Map.get(probe, :profiles, []), reduce: state do
+        state -> add_profile(state, ref, profile)
+      end
+
+    state =
+      for probe <- done, {index, data} <- Map.get(probe, :marks, []), reduce: state do
+        state ->
+          %{state | marks: Map.update(state.marks, index, [data], &[data | &1])}
+      end
+
+    state =
+      for probe <- done, {index, statements} <- Map.get(probe, :statements, []), reduce: state do
+        state -> %{state | statements: Map.put_new(state.statements, index, statements)}
+      end
+
     duration = state.finals |> Enum.map(& &1.duration) |> Enum.max()
 
-    summary =
+    rows =
       Enum.map(state.finals, & &1.rows)
-      |> Kernel.++(server_rows)
+      |> Kernel.++(Enum.map(done, & &1.rows))
       |> Metrics.merge()
-      |> Metrics.summary(duration)
+
+    summary = Metrics.summary(rows, duration)
+    messages = for {{:error_message, _key}, _message} = row <- rows, do: row
+
+    timeline = Enum.reverse(state.timeline)
+    profiles = state.profiles |> Map.values() |> Enum.concat()
+
+    # The profiles of each step of a --find-limit run.
+    windows =
+      for %{ref: ref, step: index} <- state.windows, is_integer(index), into: %{} do
+        {index, Map.get(state.profiles, ref, [])}
+      end
+
+    probed = %{
+      probed?: map_size(probes) > 0,
+      timeline: timeline,
+      queues: state.queues,
+      profiles: profiles,
+      windows: windows,
+      marks: state.marks,
+      statements: state.statements,
+      # Every node reads the same database, so one is enough.
+      run_statements:
+        Enum.find_value(done, [], fn probe ->
+          Map.get(probe, :run_statements) not in [nil, []] && probe.run_statements
+        end),
+      queries: done |> Enum.map(& &1.queries) |> Metrics.merge(),
+      requests:
+        Enum.sum(
+          for name <- ~w(server.http server.channel.event server.live.event),
+              do: get_in(summary.metrics, [name, :count]) || 0
+        ),
+      duration: duration
+    }
 
     result =
       Result.new(
@@ -164,10 +363,23 @@ defmodule Stampede.Runner do
         duration,
         summary,
         Thresholds.evaluate(thresholds, summary.metrics),
-        Enum.reverse(state.timeline)
+        timeline
       )
-      |> with_limit(state.limit)
-      |> Map.put(:server, Probe.summary(probes, state.timeline, state.queues, state.lost))
+      |> with_limit(state.limit, probed)
+      |> Map.put(
+        :server,
+        probes
+        |> Probe.summary(state.timeline, state.queues, state.lost)
+        |> Profile.server(probed)
+      )
+
+    result =
+      if state.taken == [],
+        do: result,
+        else: %{
+          result
+          | chaos: Chaos.effects(state.taken, timeline, chaos_metric(result), messages)
+        }
 
     measurements = %{duration: System.monotonic_time() - started_at}
 
@@ -180,10 +392,24 @@ defmodule Stampede.Runner do
 
   # A run that looked for its limit passes when it found one. Its thresholds
   # were checked step by step, so the steps tell how it went.
-  defp with_limit(result, nil), do: result
+  # What tells whether the users were back to before: how long tracked
+  # messages took, if any, or the timing a threshold judges, or the most
+  # telling one the run has.
+  @chaos_metrics ~w(delivery.latency channel.push channel.join live.join http.request ws.connect iteration)
 
-  defp with_limit(result, limit) do
+  defp chaos_metric(result) do
+    judged = for %{metric: name} <- result.thresholds, do: name
+
+    Enum.find(["delivery.latency" | judged] ++ @chaos_metrics, "iteration", fn name ->
+      match?(%{type: :timing}, result.metrics[name])
+    end)
+  end
+
+  defp with_limit(result, nil, _probed), do: result
+
+  defp with_limit(result, limit, probed) do
     limit = Limit.summary(limit)
+    limit = if probed.probed?, do: Profile.steps(limit, probed), else: limit
     %{result | limit: limit, thresholds: [], passed?: Limit.passed?(limit)}
   end
 
@@ -320,7 +546,26 @@ defmodule Stampede.Runner do
         collect(put_in(state.server[pid], sample))
 
       {:probe_queues, pid, queues} when is_map_key(probes, pid) ->
+        queues = Enum.map(queues, &Map.put(&1, :at, state.last_at))
         collect(%{state | queues: queues ++ state.queues})
+
+      {:probe_work, pid, work} when is_map_key(probes, pid) ->
+        collect(%{state | pending_work: [work | state.pending_work]})
+
+      {:probe_profile, pid, ref, profile} when is_map_key(probes, pid) ->
+        collect(add_profile(state, ref, profile))
+
+      {:chaos_done, index, outcome} ->
+        collect(chaos_done(state, index, outcome))
+
+      {:probe_statements, pid, index, statements} when is_map_key(probes, pid) ->
+        collect(%{state | statements: Map.put_new(state.statements, index, statements)})
+
+      {:probe_mark, pid, index, data} when is_map_key(probes, pid) ->
+        collect(%{
+          state
+          | marks: Map.update(state.marks, index, [data], &[data | &1])
+        })
 
       {:probe_rows, pid, rows} when is_map_key(probes, pid) ->
         collect(put_in(state.server_rows[pid], rows))
@@ -378,7 +623,16 @@ defmodule Stampede.Runner do
     state = check_limit(state, entry)
     summary = Metrics.summary(entry.rows, entry.at - state.last_at)
     point = %{at: entry.at, vus: entry.vus, busy: entry.busy, metrics: summary.metrics}
-    point = with_server(point, state.server)
+
+    point =
+      point
+      |> with_server(state.server)
+      |> with_probed(:work, state.pending_work, &Profile.merge_work/1)
+      |> with_probed(:profile, state.pending_profile, &live_profile/1)
+      |> with_profiling(state.windows)
+
+    {state, point} = take_chaos(state, entry, point)
+    state = %{state | pending_work: [], pending_profile: []} |> maybe_profile(entry.at)
     iterations = state.iterations + Metrics.count(entry.rows, "iteration")
     errors = state.errors + Metrics.count(entry.rows, "iteration.errors")
 
@@ -413,6 +667,172 @@ defmodule Stampede.Runner do
     Map.put(point, :server, server |> Map.values() |> Probe.merge_samples())
   end
 
+  # What the probes sent since the last second, on this second only.
+  defp with_probed(point, _key, [], _merge), do: point
+
+  defp with_probed(point, key, list, merge) do
+    Map.update(point, :server, %{key => merge.(list)}, &Map.put(&1, key, merge.(list)))
+  end
+
+  # The top of a profile, for a dashboard to show as soon as it's in.
+  defp live_profile(raws) do
+    case raws |> Profile.merge() |> Profile.summary() do
+      nil -> nil
+      profile -> %{profile | stacks: [], functions: Enum.take(profile.functions, 10)}
+    end
+  end
+
+  # Seconds during a profile are marked, as profiling costs the app some CPU.
+  defp with_profiling(point, windows) do
+    if profiled?(windows, point.at), do: Map.put(point, :profiled?, true), else: point
+  end
+
+  defp profiled?(windows, at) do
+    Enum.any?(windows, fn window -> at > window.from and at - 1_000 < window.to - 100 end)
+  end
+
+  defp add_profile(state, _ref, nil), do: state
+
+  defp add_profile(state, ref, profile) do
+    %{
+      state
+      | profiles: Map.update(state.profiles, ref, [profile], &[profile | &1]),
+        pending_profile: [profile | state.pending_profile]
+    }
+  end
+
+  # Counts each second towards the windows of the actions taken, and takes
+  # those that are due, on the second they're due, which is marked.
+  defp take_chaos(%{chaos: [], taken: []} = state, _entry, point), do: {state, point}
+
+  defp take_chaos(state, entry, point) do
+    taken =
+      for action <- state.taken do
+        if entry.at > action.at and entry.at <= action.until + 100 do
+          %{
+            action
+            | rows: Map.merge(action.rows, entry.rows, fn _key, a, b -> a + b end),
+              seconds: action.seconds + 1
+          }
+        else
+          action
+        end
+      end
+
+    recent =
+      [{entry.at, entry.rows} | state.recent]
+      |> Enum.filter(fn {at, _rows} -> at > entry.at - Chaos.before() end)
+
+    {due, later} = Enum.split_with(state.chaos, &(&1.at <= entry.at))
+
+    if due == [] do
+      {%{state | taken: taken, recent: recent}, point}
+    else
+      runner = self()
+
+      before =
+        recent
+        |> Enum.map(&elem(&1, 1))
+        |> Enum.reduce(%{}, &Map.merge(&1, &2, fn _k, a, b -> a + b end))
+
+      # A window ends where the next action's starts.
+      taken = for action <- taken, do: %{action | until: min(action.until, entry.at)}
+
+      new =
+        for action <- due do
+          Task.start(fn -> send(runner, {:chaos_done, action.index, Chaos.run(action)}) end)
+
+          if state.printer do
+            print(state, "  chaos #{seconds(entry.at)}  #{action.description}")
+          end
+
+          until =
+            case later do
+              [next | _] -> min(next.at, entry.at + Chaos.window())
+              [] -> entry.at + Chaos.window()
+            end
+
+          Map.merge(action, %{
+            at: entry.at,
+            until: until,
+            rows: %{},
+            seconds: 0,
+            before_rows: before,
+            before_seconds: length(recent),
+            outcome: nil
+          })
+        end
+
+      point = Map.put(point, :chaos, Enum.map(due, & &1.description))
+      {%{state | chaos: later, taken: taken ++ new, recent: recent}, point}
+    end
+  end
+
+  defp chaos_done(state, index, outcome) do
+    taken =
+      for action <- state.taken,
+          do: if(action.index == index, do: %{action | outcome: outcome}, else: action)
+
+    %{state | taken: taken}
+  end
+
+  # Actions still under way when the run ends are waited for.
+  defp await_chaos(state) do
+    if Enum.any?(state.taken, &(&1.outcome == nil)) do
+      receive do
+        {:chaos_done, index, outcome} -> state |> chaos_done(index, outcome) |> await_chaos()
+      after
+        15_000 ->
+          taken =
+            for action <- state.taken do
+              if action.outcome,
+                do: action,
+                else: %{action | outcome: %{ok?: false, detail: "didn't finish"}}
+            end
+
+          %{state | taken: taken}
+      end
+    else
+      state
+    end
+  end
+
+  # Asks the probes to profile the app at the end of each step's hold, or at
+  # the times given.
+  defp maybe_profile(%{profile: nil} = state, _at), do: state
+  defp maybe_profile(state, _at) when is_map_key(state, :wrapped), do: state
+  defp maybe_profile(state, _at) when map_size(state.probes) == 0, do: state
+
+  defp maybe_profile(%{profile: %{at: :steps}, limit: %Limit{} = limit} = state, at) do
+    index = limit.index
+    {_from, to} = Limit.window(limit)
+    duration = Limit.profile_for(limit, state.profile.for)
+
+    if duration && at >= to - duration && not Enum.any?(state.windows, &(&1.step == index)) do
+      request_profile(state, at, duration, index)
+    else
+      state
+    end
+  end
+
+  defp maybe_profile(%{profile: %{at: [time | times]}} = state, at) when at >= time do
+    state = request_profile(state, at, state.profile.for, nil)
+    maybe_profile(put_in(state.profile.at, times), at)
+  end
+
+  defp maybe_profile(state, _at), do: state
+
+  defp request_profile(state, at, duration, step) do
+    ref = make_ref()
+
+    for {pid, _probe} <- state.probes,
+        pid not in state.lost,
+        do: send(pid, {:profile, ref, duration})
+
+    window = %{ref: ref, step: step, from: at, to: at + duration}
+    %{state | windows: [window | state.windows]}
+  end
+
   # Once a step fails, the drivers wrap up, and later seconds are not checked.
   defp check_limit(%{limit: %Limit{} = limit} = state, entry)
        when not is_map_key(state, :wrapped) do
@@ -424,15 +844,23 @@ defmodule Stampede.Runner do
         samples -> Probe.merge_samples(samples)
       end
 
-    case Limit.add_second(
-           limit,
-           entry.at,
-           entry.rows,
-           entry.busy,
-           server_busy,
-           state.lost != [],
-           server
-         ) do
+    added =
+      if profiled?(state.windows, entry.at),
+        do: Limit.skip_second(limit, entry.at, state.lost != []),
+        else:
+          Limit.add_second(
+            limit,
+            entry.at,
+            entry.rows,
+            entry.busy,
+            server_busy,
+            state.lost != [],
+            server
+          )
+
+    state = mark_step(state, limit, elem(added, 1))
+
+    case added do
       {:continue, new_limit} ->
         print_step(state, limit, new_limit)
         %{state | limit: new_limit}
@@ -445,6 +873,15 @@ defmodule Stampede.Runner do
   end
 
   defp check_limit(state, _entry), do: state
+
+  # Tells the probes a step is over, so they send what it did to the queries.
+  defp mark_step(state, old, new) do
+    if length(new.steps) > length(old.steps) do
+      for {pid, _probe} <- state.probes, pid not in state.lost, do: send(pid, {:mark, old.index})
+    end
+
+    state
+  end
 
   defp print_step(%{printer: printer} = state, old, %Limit{steps: [step | _]} = new)
        when printer != nil and length(new.steps) > length(old.steps) do

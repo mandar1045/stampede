@@ -23,6 +23,12 @@ defmodule Stampede.TestEndpoint do
     "ws://127.0.0.1:#{port}/api/echo-socket"
   end
 
+  def room_url(room, query \\ []) do
+    {:ok, {_ip, port}} = server_info(:http)
+    query = URI.encode_query([{"room", room} | query])
+    "ws://127.0.0.1:#{port}/api/room-socket?#{query}"
+  end
+
   def page_url(path) do
     {:ok, {_ip, port}} = server_info(:http)
     "http://127.0.0.1:#{port}#{path}"
@@ -97,6 +103,10 @@ defmodule Stampede.TestChannel do
   end
 
   def handle_in("ping", payload, socket), do: {:reply, {:ok, %{pong: payload}}, socket}
+
+  def handle_in("crunch", %{"n" => n}, socket),
+    do: {:reply, {:ok, %{sum: Stampede.TestHot.spin(n)}}, socket}
+
   def handle_in("fail", _payload, socket), do: {:reply, {:error, %{reason: "failed"}}, socket}
   def handle_in("silent", _payload, socket), do: {:noreply, socket}
   def handle_in("crash", _payload, _socket), do: raise("boom")
@@ -117,6 +127,15 @@ defmodule Stampede.TestChannel do
     broadcast!(socket, "bytes", {:binary, data})
     {:noreply, socket}
   end
+end
+
+# A known hot spot: a busy loop in a named function, for the profiler to
+# find.
+defmodule Stampede.TestHot do
+  def spin(n), do: spin(n, 0)
+
+  defp spin(0, acc), do: acc
+  defp spin(n, acc), do: spin(n - 1, acc + rem(n, 7))
 end
 
 defmodule Stampede.TestPresence do

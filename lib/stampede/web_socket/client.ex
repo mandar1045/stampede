@@ -3,7 +3,7 @@ defmodule Stampede.WebSocket.Client do
 
   use GenServer
 
-  alias Stampede.Metrics
+  alias Stampede.{Delivery, Metrics}
   alias Stampede.WebSocket.Connection
 
   @inbox_limit 1_000
@@ -19,13 +19,18 @@ defmodule Stampede.WebSocket.Client do
     :websocket,
     :metrics,
     :closed,
+    :owner,
+    :sender,
+    :keep,
     waiters: [],
     inbox: :queue.new(),
-    inbox_size: 0
+    inbox_size: 0,
+    # Tracked messages heard, by sender.
+    heard: %{}
   ]
 
   def start_link(uri, path, opts) do
-    GenServer.start_link(__MODULE__, {uri, path, opts, Metrics.current()},
+    GenServer.start_link(__MODULE__, {uri, path, opts, Metrics.current(), self()},
       hibernate_after: @hibernate_after
     )
   end
@@ -37,13 +42,35 @@ defmodule Stampede.WebSocket.Client do
   end
 
   @impl true
-  def init({uri, path, opts, metrics}) do
+  def init({uri, path, opts, metrics, owner}) do
     started_at = System.monotonic_time()
 
     case Connection.connect(uri, path, opts) do
       {:ok, conn, ref, websocket, frames} ->
         Metrics.record_since(metrics, "ws.connect", started_at)
-        state = %__MODULE__{conn: conn, ref: ref, websocket: websocket, metrics: metrics}
+
+        state = %__MODULE__{
+          conn: conn,
+          ref: ref,
+          websocket: websocket,
+          metrics: metrics,
+          owner: owner,
+          sender: Delivery.new_sender(),
+          keep: opts[:keep]
+        }
+
+        # A VU whose last connection dropped picks up what it knew, so the
+        # messages sent while it was away count as missed.
+        state =
+          case opts[:handover] do
+            nil ->
+              state
+
+            handover ->
+              Metrics.record_since(metrics, "ws.reconnect", handover.dropped_at)
+              %{state | sender: handover.sender, heard: handover.heard}
+          end
+
         {:ok, handle_frames(frames, state)}
 
       {:error, reason} ->
@@ -53,15 +80,18 @@ defmodule Stampede.WebSocket.Client do
   end
 
   @impl true
-  def handle_call({:send, _frame}, _from, %{closed: closed} = state) when closed != nil do
+  def handle_call({:send, _frame, _track}, _from, %{closed: closed} = state)
+      when closed != nil do
     {:reply, {:error, {:closed, closed}}, state}
   end
 
-  def handle_call({:send, frame}, _from, state) do
+  def handle_call({:send, frame, track}, _from, state) do
+    {frame, sender} = stamp(state, frame, track)
+
     case send_frame(state, frame) do
       {:ok, state} ->
         Metrics.increment(state.metrics, "ws.messages.sent")
-        {:reply, :ok, state}
+        {:reply, :ok, %{state | sender: sender}}
 
       {:error, state, reason} ->
         {:reply, {:error, {:closed, reason}}, disconnect(state, reason)}
@@ -120,8 +150,9 @@ defmodule Stampede.WebSocket.Client do
     end
   end
 
-  defp handle_frames([{type, _data} = frame | frames], state) when type in [:text, :binary] do
+  defp handle_frames([{type, data} = frame | frames], state) when type in [:text, :binary] do
     Metrics.increment(state.metrics, "ws.messages")
+    state = if type == :text, do: track_delivery(state, data), else: state
     handle_frames(frames, deliver(state, frame))
   end
 
@@ -165,12 +196,18 @@ defmodule Stampede.WebSocket.Client do
     _error -> false
   end
 
-  defp enqueue(%{inbox_size: @inbox_limit} = state, frame) do
+  defp enqueue(%{keep: keep} = state, frame) when keep != nil do
+    if matches?(keep, frame), do: add_to_inbox(state, frame), else: state
+  end
+
+  defp enqueue(state, frame), do: add_to_inbox(state, frame)
+
+  defp add_to_inbox(%{inbox_size: @inbox_limit} = state, frame) do
     Metrics.increment(state.metrics, "ws.messages.dropped")
     %{state | inbox: :queue.in(frame, :queue.drop(state.inbox))}
   end
 
-  defp enqueue(state, frame) do
+  defp add_to_inbox(state, frame) do
     %{state | inbox: :queue.in(frame, state.inbox), inbox_size: state.inbox_size + 1}
   end
 
@@ -185,8 +222,51 @@ defmodule Stampede.WebSocket.Client do
     end
   end
 
+  # A tracked message is JSON with the marker added. The new sender is kept
+  # only once the frame is written.
+  defp stamp(state, frame, false), do: {frame, state.sender}
+
+  defp stamp(state, payload, stream) do
+    Delivery.sweep_fully()
+    {payload, sender} = Delivery.stamp_stream(state.sender, stream, payload)
+    {{:text, JSON.encode!(payload)}, sender}
+  end
+
+  defp track_delivery(%{metrics: nil} = state, _text), do: state
+
+  defp track_delivery(state, text) do
+    Enum.reduce(Delivery.scan(text), state, fn {sender, seq, sent_at}, state ->
+      Delivery.sweep_fully()
+      {heard, counts} = Delivery.observe(state.heard[sender], seq)
+      for {name, amount} <- counts, do: Metrics.increment(state.metrics, name, amount)
+
+      if not List.keymember?(counts, "delivery.duplicates", 0) do
+        Metrics.record(state.metrics, "delivery.latency", Delivery.latency(sent_at))
+      end
+
+      %{state | heard: Map.put(state.heard, sender, heard)}
+    end)
+  end
+
+  # Inside a run, a connection that dropped hands what it knew to its VU, for
+  # the VU's next connection.
+  defp hand_over(%{metrics: nil}), do: :ok
+
+  defp hand_over(state) do
+    if map_size(state.heard) > 0 or map_size(state.sender.streams) > 0 do
+      Delivery.hand_over(state.owner, :ws, %{
+        sender: state.sender,
+        heard: Delivery.resume(state.heard),
+        dropped_at: System.monotonic_time()
+      })
+    end
+
+    :ok
+  end
+
   defp disconnect(state, reason) do
     Metrics.increment(state.metrics, "ws.disconnects")
+    hand_over(state)
 
     for {from, _match, timer} <- state.waiters do
       cancel_timer(timer)

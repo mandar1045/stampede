@@ -36,7 +36,44 @@ defmodule Stampede.Result do
       were, from 0 to 1, their `:memory` in bytes, their `:processes`, their
       `:run_queue`, and the longest message `:queues` seen. `nil` for other
       runs. Each second in the `:timeline` also has a `:server` with those
-      numbers.
+      numbers. It also has:
+      * `:schedulers` - the share of the schedulers' time spent in each
+        state, such as `:code`, `:gc`, `:other` and `:sleep`, on average
+      * `:work` - which kinds of process did the work, as `:kinds`, each
+        with its `:kind`, its `:share` of the reductions and the most
+        `:processes` of it seen at once
+      * `:profile` - with `:profile`, where the busiest processes were:
+        the `:functions` that most of their work went to, each with its
+        `:self` share, its `:total` share with what it called, its `:line`,
+        and for Erlang's and Elixir's functions, the app's function that
+        called it as `:caller`, along with the `:stacks` of a flame graph
+      * `:queries` - the queries that took the most time, by their SQL,
+        with their `:count`, `:rate` and timings, and Postgres's own numbers
+        as `:postgres` when `pg_stat_statements` is there
+
+      Each step of a `:find_limit` run has the same `:schedulers`, `:work`,
+      `:profile` and `:queries` for its own time, its longest `:queues`, and
+      how many seconds it `:profiled`, which its thresholds left out.
+    * `:chaos` - for a run with `:chaos`, one map per action taken: when
+      (`:at`, in milliseconds), the `:action` and its `:kind`, whether it
+      worked (`:ok?`) and what it did (`:detail`), and, until the next action
+      or for two minutes (`:seconds`), the connections dropped
+      (`:disconnects`), the `:errors` and their most common `:error_kinds`,
+      the `:rejoin` timings, the messages `:lost` and `:missed`, the p95 of
+      the main timing, `:metric`, `:before` and `:after` it, and how long
+      until the run was back to how it was (`:recovered_in`, in
+      milliseconds, or `nil`). Each second an action was taken has its
+      descriptions as `:chaos` in the `:timeline`. `nil` for other runs.
+    * `:runs` - how many runs the result stands for, more than 1 with
+      `:repeat`, whose numbers are then the medians of the runs. `:spread`
+      has each timing's p50, p90, p95 and p99 over the runs, as
+      `[min, max]`.
+    * `:baseline` - for a run with `:baseline`, the `:checks` against it,
+      each with its `:metric`, `:stat`, allowed `:change` in percent, the
+      `:base` value, this run's `:value` and `:range`, the `:limit` and its
+      `:status`: `"pass"`, `"slower"` when every run was over the limit,
+      `"maybe_slower"` when only some were, or `"no_baseline"`. `:passed?`
+      is false when one was slower. `nil` for other runs.
 
   Rates are per second.
   """
@@ -50,7 +87,11 @@ defmodule Stampede.Result do
     errors: [],
     passed?: true,
     limit: nil,
-    server: nil
+    server: nil,
+    chaos: nil,
+    runs: 1,
+    spread: nil,
+    baseline: nil
   ]
 
   @type t :: %__MODULE__{
@@ -70,7 +111,11 @@ defmodule Stampede.Result do
           errors: [%{message: String.t(), count: pos_integer()}],
           passed?: boolean(),
           limit: map() | nil,
-          server: map() | nil
+          server: map() | nil,
+          chaos: [map()] | nil,
+          runs: pos_integer(),
+          spread: map() | nil,
+          baseline: map() | nil
         }
 
   @doc false

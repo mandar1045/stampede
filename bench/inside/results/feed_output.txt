@@ -1,0 +1,211 @@
+ 18 │       |> put_resp_header("location", ~p"/api/posts/#{post}")
+
+   1.0s  vus: 4  iterations: 662  errors: 0  load test busy: 1%
+   2.0s  vus: 8  iterations: 2456  errors: 0  load test busy: 2%
+   3.0s  vus: 12  iterations: 4723  errors: 0  load test busy: 2%
+   4.0s  vus: 16  iterations: 7007  errors: 0  load test busy: 2%
+   5.0s  vus: 20  iterations: 9151  errors: 0  load test busy: 2%
+   6.1s  vus: 20  iterations: 11043  errors: 0  load test busy: 3%
+   7.1s  vus: 20  iterations: 13175  errors: 0  load test busy: 2%
+   8.1s  vus: 20  iterations: 15281  errors: 0  load test busy: 2%
+   9.1s  vus: 20  iterations: 17364  errors: 0  load test busy: 2%
+  10.1s  vus: 20  iterations: 19393  errors: 0  load test busy: 2%
+  11.1s  vus: 20  iterations: 21392  errors: 0  load test busy: 2%
+  12.1s  vus: 20  iterations: 23383  errors: 0  load test busy: 2%
+  13.1s  vus: 20  iterations: 25381  errors: 0  load test busy: 2%
+  14.1s  vus: 20  iterations: 27406  errors: 0  load test busy: 2%
+  15.2s  vus: 20  iterations: 29391  errors: 0  load test busy: 2%
+  16.2s  vus: 20  iterations: 31305  errors: 0  load test busy: 2%
+  17.2s  vus: 20  iterations: 33210  errors: 0  load test busy: 2%
+  18.2s  vus: 20  iterations: 35086  errors: 0  load test busy: 2%
+  19.2s  vus: 20  iterations: 36902  errors: 0  load test busy: 2%
+   step  20 VUs: held
+  20.2s  vus: 21  iterations: 38709  errors: 0  load test busy: 2%
+  21.2s  vus: 25  iterations: 40486  errors: 0  load test busy: 2%
+  22.2s  vus: 29  iterations: 42335  errors: 0  load test busy: 2%
+  23.2s  vus: 33  iterations: 44156  errors: 0  load test busy: 2%
+  24.2s  vus: 37  iterations: 45991  errors: 0  load test busy: 2%
+  25.3s  vus: 40  iterations: 47728  errors: 0  load test busy: 2%
+  26.3s  vus: 40  iterations: 49500  errors: 0  load test busy: 2%
+  27.3s  vus: 40  iterations: 51268  errors: 0  load test busy: 2%
+  28.3s  vus: 40  iterations: 53031  errors: 0  load test busy: 2%
+  29.3s  vus: 40  iterations: 54800  errors: 0  load test busy: 2%
+  30.3s  vus: 40  iterations: 56538  errors: 0  load test busy: 2%
+  31.3s  vus: 40  iterations: 58283  errors: 0  load test busy: 2%
+  32.3s  vus: 40  iterations: 60065  errors: 0  load test busy: 2%
+  33.3s  vus: 40  iterations: 61750  errors: 0  load test busy: 2%
+  34.4s  vus: 40  iterations: 63509  errors: 0  load test busy: 2%
+  35.4s  vus: 40  iterations: 65252  errors: 0  load test busy: 2%
+  36.4s  vus: 40  iterations: 66771  errors: 0  load test busy: 2%
+  37.4s  vus: 40  iterations: 68512  errors: 0  load test busy: 2%
+  38.4s  vus: 40  iterations: 70224  errors: 0  load test busy: 2%
+  39.4s  vus: 40  iterations: 71924  errors: 0  load test busy: 2%
+   step  40 VUs: held
+  40.4s  vus: 42  iterations: 73593  errors: 0  load test busy: 2%
+  41.4s  vus: 46  iterations: 75236  errors: 0  load test busy: 2%
+  42.4s  vus: 50  iterations: 76948  errors: 0  load test busy: 2%
+  43.5s  vus: 54  iterations: 78642  errors: 0  load test busy: 2%
+  44.5s  vus: 58  iterations: 80338  errors: 0  load test busy: 2%
+  45.5s  vus: 60  iterations: 82002  errors: 0  load test busy: 2%
+  46.5s  vus: 60  iterations: 83674  errors: 0  load test busy: 2%
+  47.5s  vus: 60  iterations: 85292  errors: 0  load test busy: 2%
+  48.5s  vus: 60  iterations: 86985  errors: 0  load test busy: 2%
+  49.5s  vus: 60  iterations: 88673  errors: 0  load test busy: 2%
+  50.5s  vus: 60  iterations: 90344  errors: 0  load test busy: 2%
+  51.5s  vus: 60  iterations: 92013  errors: 0  load test busy: 2%
+  52.6s  vus: 60  iterations: 93714  errors: 0  load test busy: 2%
+  53.6s  vus: 60  iterations: 95398  errors: 0  load test busy: 2%
+  54.6s  vus: 60  iterations: 97068  errors: 0  load test busy: 2%
+  55.6s  vus: 60  iterations: 98753  errors: 0  load test busy: 2%
+  56.6s  vus: 60  iterations: 100422  errors: 0  load test busy: 2%
+  57.6s  vus: 60  iterations: 102091  errors: 0  load test busy: 2%
+  58.6s  vus: 60  iterations: 103750  errors: 0  load test busy: 2%
+  59.6s  vus: 60  iterations: 105421  errors: 0  load test busy: 2%
+   step  60 VUs: held
+  60.6s  vus: 63  iterations: 107093  errors: 0  load test busy: 2%
+  61.7s  vus: 67  iterations: 108725  errors: 0  load test busy: 2%
+  62.7s  vus: 71  iterations: 110404  errors: 0  load test busy: 2%
+  63.7s  vus: 75  iterations: 112047  errors: 0  load test busy: 2%
+  64.7s  vus: 79  iterations: 113622  errors: 0  load test busy: 2%
+  65.7s  vus: 80  iterations: 115187  errors: 0  load test busy: 2%
+  66.7s  vus: 80  iterations: 116708  errors: 0  load test busy: 2%
+  67.7s  vus: 80  iterations: 118352  errors: 0  load test busy: 2%
+  68.7s  vus: 80  iterations: 119909  errors: 0  load test busy: 2%
+  69.8s  vus: 80  iterations: 121479  errors: 0  load test busy: 2%
+  70.8s  vus: 80  iterations: 123096  errors: 0  load test busy: 2%
+  71.8s  vus: 80  iterations: 124743  errors: 0  load test busy: 2%
+  72.8s  vus: 80  iterations: 126407  errors: 0  load test busy: 2%
+  73.8s  vus: 80  iterations: 128058  errors: 0  load test busy: 2%
+  74.8s  vus: 80  iterations: 129713  errors: 0  load test busy: 2%
+  75.8s  vus: 80  iterations: 131366  errors: 0  load test busy: 2%
+  76.8s  vus: 80  iterations: 133021  errors: 0  load test busy: 2%
+  77.8s  vus: 80  iterations: 134672  errors: 0  load test busy: 2%
+  78.9s  vus: 80  iterations: 136317  errors: 0  load test busy: 2%
+  79.9s  vus: 80  iterations: 137979  errors: 0  load test busy: 2%
+   step  80 VUs: held
+  80.9s  vus: 84  iterations: 139588  errors: 0  load test busy: 2%
+  81.9s  vus: 88  iterations: 141242  errors: 0  load test busy: 2%
+  82.9s  vus: 92  iterations: 142898  errors: 0  load test busy: 2%
+  83.9s  vus: 96  iterations: 144554  errors: 0  load test busy: 2%
+  84.9s  vus: 100  iterations: 146234  errors: 0  load test busy: 2%
+  85.9s  vus: 100  iterations: 147882  errors: 0  load test busy: 2%
+  86.9s  vus: 100  iterations: 149529  errors: 0  load test busy: 2%
+  88.0s  vus: 100  iterations: 151152  errors: 0  load test busy: 2%
+  89.0s  vus: 100  iterations: 152782  errors: 0  load test busy: 2%
+  90.0s  vus: 100  iterations: 154401  errors: 0  load test busy: 2%
+  91.0s  vus: 100  iterations: 156047  errors: 0  load test busy: 2%
+  92.0s  vus: 100  iterations: 157700  errors: 0  load test busy: 2%
+  93.0s  vus: 100  iterations: 159341  errors: 0  load test busy: 2%
+  94.0s  vus: 100  iterations: 160997  errors: 0  load test busy: 2%
+  95.0s  vus: 100  iterations: 162620  errors: 0  load test busy: 2%
+  96.0s  vus: 100  iterations: 164033  errors: 0  load test busy: 2%
+  97.1s  vus: 100  iterations: 165689  errors: 0  load test busy: 2%
+  98.1s  vus: 100  iterations: 167308  errors: 0  load test busy: 2%
+  99.1s  vus: 100  iterations: 168930  errors: 0  load test busy: 2%
+   step  100 VUs: held
+ 100.1s  vus: 100  iterations: 170559  errors: 0  load test busy: 2%
+ 101.1s  vus: 104  iterations: 172162  errors: 0  load test busy: 2%
+ 102.1s  vus: 108  iterations: 173786  errors: 0  load test busy: 2%
+ 103.1s  vus: 113  iterations: 175399  errors: 0  load test busy: 2%
+ 104.1s  vus: 117  iterations: 177013  errors: 0  load test busy: 2%
+ 105.2s  vus: 120  iterations: 178618  errors: 0  load test busy: 2%
+ 106.2s  vus: 120  iterations: 180236  errors: 0  load test busy: 2%
+ 107.2s  vus: 120  iterations: 181873  errors: 0  load test busy: 2%
+ 108.2s  vus: 120  iterations: 183513  errors: 0  load test busy: 2%
+ 109.2s  vus: 120  iterations: 185153  errors: 0  load test busy: 2%
+ 110.2s  vus: 120  iterations: 186757  errors: 0  load test busy: 2%
+ 111.2s  vus: 120  iterations: 188346  errors: 0  load test busy: 2%
+ 112.2s  vus: 120  iterations: 189886  errors: 0  load test busy: 2%
+ 113.2s  vus: 120  iterations: 191510  errors: 0  load test busy: 2%
+ 114.3s  vus: 120  iterations: 193141  errors: 0  load test busy: 2%
+ 115.3s  vus: 120  iterations: 194750  errors: 0  load test busy: 2%
+ 116.3s  vus: 120  iterations: 196350  errors: 0  load test busy: 2%
+ 117.3s  vus: 120  iterations: 198012  errors: 0  load test busy: 2%
+ 118.3s  vus: 120  iterations: 199552  errors: 0  load test busy: 2%
+ 119.3s  vus: 120  iterations: 201200  errors: 0  load test busy: 2%
+   step  120 VUs: held
+ 120.3s  vus: 121  iterations: 202816  errors: 0  load test busy: 2%
+ 121.3s  vus: 125  iterations: 204414  errors: 0  load test busy: 2%
+ 122.3s  vus: 129  iterations: 206032  errors: 0  load test busy: 2%
+ 123.4s  vus: 133  iterations: 207650  errors: 0  load test busy: 2%
+ 124.4s  vus: 137  iterations: 209263  errors: 0  load test busy: 2%
+ 125.4s  vus: 140  iterations: 210874  errors: 0  load test busy: 2%
+ 126.4s  vus: 140  iterations: 212300  errors: 0  load test busy: 2%
+ 127.4s  vus: 140  iterations: 213950  errors: 0  load test busy: 2%
+ 128.4s  vus: 140  iterations: 215565  errors: 0  load test busy: 2%
+ 129.4s  vus: 140  iterations: 217195  errors: 0  load test busy: 2%
+ 130.4s  vus: 140  iterations: 218793  errors: 0  load test busy: 2%
+ 131.4s  vus: 140  iterations: 220401  errors: 0  load test busy: 2%
+ 132.5s  vus: 140  iterations: 221936  errors: 0  load test busy: 2%
+ 133.5s  vus: 140  iterations: 223557  errors: 0  load test busy: 2%
+ 134.5s  vus: 140  iterations: 225208  errors: 0  load test busy: 2%
+ 135.5s  vus: 140  iterations: 226842  errors: 0  load test busy: 2%
+ 136.5s  vus: 140  iterations: 228439  errors: 0  load test busy: 2%
+ 137.5s  vus: 140  iterations: 230039  errors: 0  load test busy: 2%
+ 138.5s  vus: 140  iterations: 231662  errors: 0  load test busy: 2%
+ 139.5s  vus: 140  iterations: 233241  errors: 0  load test busy: 2%
+   step  140 VUs: held
+ 140.6s  vus: 142  iterations: 234834  errors: 0  load test busy: 2%
+ 141.6s  vus: 146  iterations: 236411  errors: 0  load test busy: 2%
+ 142.6s  vus: 150  iterations: 238016  errors: 0  load test busy: 2%
+ 143.6s  vus: 154  iterations: 239623  errors: 0  load test busy: 2%
+ 144.6s  vus: 158  iterations: 241239  errors: 0  load test busy: 2%
+ 145.6s  vus: 160  iterations: 242844  errors: 0  load test busy: 2%
+ 146.6s  vus: 160  iterations: 244348  errors: 0  load test busy: 2%
+ 147.6s  vus: 160  iterations: 245952  errors: 0  load test busy: 2%
+ 148.6s  vus: 160  iterations: 247594  errors: 0  load test busy: 2%
+ 149.7s  vus: 160  iterations: 249185  errors: 0  load test busy: 2%
+ 150.7s  vus: 160  iterations: 250771  errors: 0  load test busy: 2%
+ 151.7s  vus: 160  iterations: 252376  errors: 0  load test busy: 2%
+ 152.7s  vus: 160  iterations: 253990  errors: 0  load test busy: 2%
+ 153.7s  vus: 160  iterations: 255618  errors: 0  load test busy: 2%
+ 154.7s  vus: 160  iterations: 257235  errors: 0  load test busy: 2%
+ 155.7s  vus: 160  iterations: 258748  errors: 0  load test busy: 2%
+ 156.7s  vus: 160  iterations: 260181  errors: 0  load test busy: 2%
+ 157.8s  vus: 160  iterations: 261788  errors: 0  load test busy: 2%
+ 158.8s  vus: 160  iterations: 263367  errors: 0  load test busy: 2%
+ 159.8s  vus: 160  iterations: 264927  errors: 0  load test busy: 2%
+   step  160 VUs: over the limit
+ 160.8s  vus: 163  iterations: 266379  errors: 0  load test busy: 2%
+ 160.8s  vus: 163  iterations: 266382  errors: 0  load test busy: 10%
+
+Postapp.Load.Feed ran for 160.8s
+
+  metric               count    rate/s     mean      p50      p90       p95       p99       max
+  http.request        266382   1656.72  52.93ms  50.53ms  95.83ms  101.76ms  110.23ms  204.92ms
+  iteration           266382   1656.72  52.96ms  50.53ms  95.83ms  101.76ms  110.23ms  204.92ms
+  server.ecto.query  5595753  34801.84   2.45ms   2.37ms   4.49ms    4.97ms    5.83ms   28.29ms
+  server.ecto.queue  5595753  34801.84   2.23ms   2.14ms   4.32ms    4.68ms    5.49ms   27.18ms
+  server.http         266386   1656.74  52.52ms  50.53ms  95.83ms   99.74ms  110.23ms  204.92ms
+
+  checks
+    100.0%  status 200 (266382 of 266382)
+
+  server
+    app@127.0.0.1 at its busiest: schedulers 42% busy, 0.25 GB of memory, 729 processes, run queue 9
+    scheduler time: 26% running code, 5% garbage collecting, 5% in ports, 1% checking I/O, 9% other, mostly spinning while waiting for work, 54% sleeping
+    work by kind of process: 98% Bandit.DelegatingHandler.init/1 (160 processes), 2% DBConnection.ConnectionPool.init/1 (2 processes)
+    where the busiest processes were, from 8 profiles, 2,637 samples of up to 30 processes:
+       46%  :erlang.port_command/3, called from anonymous fn/1 in PostappWeb.FeedController.index/2 (lib/postapp_web/controllers/feed_controller.ex:16)
+       24%  :erlang.port_control/3, called from anonymous fn/1 in PostappWeb.FeedController.index/2 (lib/postapp_web/controllers/feed_controller.ex:16)
+        8%  :logger_h_common.log/2, called from PostappWeb.FeedController.action/2 (lib/postapp_web/controllers/feed_controller.ex:1)
+    queries that took the most time:
+         4.97ms p95  5,329,209x     20 per request  SELECT c0."id", c0."body", c0."post_id", c0."inserted_at", c0."updated_at" FROM "comments"...
+         5.07ms p95    266,544x    1.0 per request  SELECT p0."id", p0."title", p0."body", p0."inserted_at", p0."updated_at" FROM "posts" AS p...
+    database at its busiest: 47,640 commits/s, 0 rows written/s, 499,052 rows read/s, 10 connections, 0.00 MB of WAL/s
+    postgres settings: shared_buffers 128MB (default), effective_cache_size 4GB (default), work_mem 4MB (default), random_page_cost 4 (default), max_wal_size 1GB (default), max_connections 100 (default), synchronous_commit on (default)
+    database pool of 10: queries waited up to 5.48ms for a connection
+
+  limit
+    Held 140 VUs. At 160 VUs, http.request p95 was 110.23ms, over 100.00ms. The busiest processes spent 33% of their work in :erlang.port_command/3, called from anonymous fn/1 in PostappWeb.FeedController.index/2 (lib/postapp_web/controllers/feed_controller.ex:16). The query SELECT c0."id", c0."body", c0."post_id", c0."inserted_at", c0."updated_at" FROM "comments" AS c0 WHERE (c0."post_id" = $..., from anonymous fn/1 in PostappWeb.FeedController.index/2 (lib/postapp_web/controllers/feed_controller.ex:16), ran 20 times per request, which is often an N+1: a query for each row, where one query for all of them would do. It went from 871µs to 5.94ms at p95
+
+  VUs  http.request p95  status
+  20            11.97ms    pass
+  40            26.12ms    pass
+  60            39.75ms    pass
+  80            54.74ms    pass
+  100           66.86ms    pass
+  120           80.04ms    pass
+  140           95.83ms    pass
+  160          110.23ms    FAIL
+

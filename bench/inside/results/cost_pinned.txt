@@ -1,0 +1,9 @@
+none | app cpu s: 196.1 |   iteration     81560  2038.95  19.61ms  19.35ms  22.25ms  23.16ms  27.73ms  59.30ms
+probe | app cpu s: 202.5 |   iteration            68671   1716.73  23.29ms  23.16ms  25.60ms  26.64ms  30.65ms  81.66ms
+probe+profile 50% | app cpu s: 202.8 |   iteration            66923   1673.03  23.90ms  23.63ms  26.12ms  27.73ms  35.25ms  80.04ms
+none | app cpu s: 198.9 |   iteration     72159  1803.93  22.17ms  21.81ms  24.59ms  25.09ms  28.29ms  69.59ms
+probe | app cpu s: 202.7 |   iteration            67035   1675.83  23.86ms  23.63ms  26.12ms  27.18ms  31.90ms  78.46ms
+probe+profile 50% | app cpu s: 204.0 |   iteration            66394   1659.81  24.09ms  23.63ms  26.64ms  28.29ms  35.96ms  69.59ms
+none | app cpu s: 199.7 |   iteration     71567  1789.13  22.35ms  22.25ms  24.59ms  25.60ms  29.45ms  75.38ms
+probe | app cpu s: 202.1 |   iteration            66827   1670.63  23.93ms  23.63ms  26.64ms  27.73ms  31.90ms  80.04ms
+probe+profile 50% | app cpu s: 203.0 |   iteration            66270   1656.71  24.14ms  23.63ms  26.64ms  28.29ms  35.96ms  78.46ms

@@ -18,4 +18,15 @@ defmodule Mix.Tasks.Stampede.InstallTest do
     |> Igniter.compose_task("stampede.install", [])
     |> assert_unchanged("loadtest/home.exs")
   end
+
+  test "with --ci, also writes a workflow that load tests pull requests" do
+    test_project()
+    |> Igniter.compose_task("stampede.install", ["--ci"])
+    |> assert_creates("loadtest/home.exs")
+    |> assert_creates(".github/workflows/load.yml", fn contents ->
+      assert contents =~ "uses: mandar1045/stampede@v"
+      assert contents =~ "scenario: loadtest/home.exs"
+      assert contents =~ "fetch-depth: 0"
+    end)
+  end
 end

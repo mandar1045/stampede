@@ -158,7 +158,7 @@ defmodule Stampede.Channels.Socket do
     # such as when the rejoin failed and the iteration gave up: the VU's next
     # socket picks them up. The topics it's in, it leaves on purpose.
     if state.metrics && map_size(state.parked) > 0 do
-      Delivery.hand_over(state.owner, %{sender: state.sender, parked: state.parked})
+      Delivery.hand_over(state.owner, :channels, %{sender: state.sender, parked: state.parked})
     end
 
     _ = send_frame(state, {:close, 1000, ""})
@@ -268,6 +268,8 @@ defmodule Stampede.Channels.Socket do
   defp handle_frames([], state), do: {:ok, state}
 
   defp handle_message(%Message{event: "phx_reply", ref: ref} = message, state) do
+    state = track_live_events(message, state)
+
     case Map.pop(state.pending, ref) do
       {nil, _pending} ->
         if ref == state.heartbeat_ref, do: %{state | heartbeat_ref: nil}, else: state
@@ -322,26 +324,69 @@ defmodule Stampede.Channels.Socket do
 
   defp track_delivery(_message, %{metrics: nil} = state), do: state
 
-  defp track_delivery(%Message{topic: topic, payload: payload}, state) do
+  defp track_delivery(%Message{topic: topic, payload: payload} = message, state) do
     case Delivery.marker(payload) do
-      {:ok, sender, seq, sent_at} ->
-        by_sender = Map.get(state.heard, topic, %{})
-        {heard, counts} = Delivery.observe(by_sender[sender], seq)
-
-        for {name, amount} <- counts, do: Metrics.increment(state.metrics, name, amount)
-
-        if not List.keymember?(counts, "delivery.duplicates", 0) do
-          Metrics.record(state.metrics, "delivery.latency", Delivery.latency(sent_at))
-        end
-
-        %{state | heard: Map.put(state.heard, topic, Map.put(by_sender, sender, heard))}
-
-      :error ->
-        state
+      {:ok, sender, seq, sent_at} -> observe(state, topic, sender, seq, sent_at)
+      :error -> track_live_events(message, state)
     end
   end
 
-  defp stamp(state, topic, payload, true), do: Delivery.stamp(state.sender, topic, payload)
+  # What a LiveView sent with push_event/3 comes in its diffs, and in the
+  # replies to its events, as `[event, payload]` pairs under "e".
+  defp track_live_events(_message, %{metrics: nil} = state), do: state
+
+  defp track_live_events(%Message{topic: "lv:" <> _ = topic} = message, state) do
+    events =
+      case message do
+        %Message{event: "diff", payload: %{"e" => events}} ->
+          events
+
+        %Message{event: "phx_reply", payload: %{"response" => %{"diff" => %{"e" => events}}}} ->
+          events
+
+        _message ->
+          []
+      end
+
+    Enum.reduce(events, state, fn
+      [_event, payload], state ->
+        case Delivery.marker(payload) do
+          {:ok, sender, seq, sent_at} -> observe(state, topic, sender, seq, sent_at)
+          :error -> state
+        end
+
+      _event, state ->
+        state
+    end)
+  end
+
+  defp track_live_events(_message, state), do: state
+
+  defp observe(state, topic, sender, seq, sent_at) do
+    Delivery.sweep_fully()
+    by_sender = Map.get(state.heard, topic, %{})
+    {heard, counts} = Delivery.observe(by_sender[sender], seq)
+
+    for {name, amount} <- counts, do: Metrics.increment(state.metrics, name, amount)
+
+    if not List.keymember?(counts, "delivery.duplicates", 0) do
+      Metrics.record(state.metrics, "delivery.latency", Delivery.latency(sent_at))
+    end
+
+    %{state | heard: Map.put(state.heard, topic, Map.put(by_sender, sender, heard))}
+  end
+
+  defp stamp(state, topic, payload, true) do
+    Delivery.sweep_fully()
+    Delivery.stamp(state.sender, topic, payload)
+  end
+
+  defp stamp(state, _topic, %{"value" => value} = payload, {:live, stream}) do
+    Delivery.sweep_fully()
+    {value, sender} = Delivery.stamp_stream(state.sender, stream, value)
+    {%{payload | "value" => value}, sender}
+  end
+
   defp stamp(state, _topic, payload, _track), do: {payload, state.sender}
 
   # Topics lost to a dropped connection, or closed by the server, keep what
@@ -374,8 +419,9 @@ defmodule Stampede.Channels.Socket do
     topics = Enum.uniq(Map.keys(state.heard) ++ Map.keys(state.joins) ++ Map.keys(dropped_at))
     %{parked: parked} = park(state, topics, dropped_at)
 
-    if map_size(parked) > 0 or map_size(state.sender.seqs) > 0 do
-      Delivery.hand_over(state.owner, %{sender: state.sender, parked: parked})
+    if map_size(parked) > 0 or map_size(state.sender.seqs) > 0 or
+         map_size(state.sender.streams) > 0 do
+      Delivery.hand_over(state.owner, :channels, %{sender: state.sender, parked: parked})
     end
 
     :ok

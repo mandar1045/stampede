@@ -47,6 +47,33 @@ defmodule Stampede.LiveView do
       LiveView to allow them to the last chunk
 
   along with the connection metrics listed in `Stampede.Channels`.
+
+  ## Delivery check
+
+  Events sent with `track: true`, or `track: "room:1"` to name a stream,
+  carry a marker in their value, under `"_stampede"`. When the LiveView
+  passes it on to other LiveViews and they send it to their clients with
+  `push_event/3`, every VU that gets it checks that it arrived, once and in
+  order, and records the `"delivery.*"` metrics listed in
+  `Stampede.Channels`:
+
+      def handle_event("send", %{"body" => body} = params, socket) do
+        message = %{body: body, _stampede: params["_stampede"]}
+        Phoenix.PubSub.broadcast(MyApp.PubSub, "room:1", {:message, message})
+        {:noreply, socket}
+      end
+
+      def handle_info({:message, message}, socket) do
+        {:noreply, push_event(socket, "message", message)}
+      end
+
+  A form's fields carry the marker as `_stampede[]` fields, so the
+  LiveView gets it as a list of strings, which counts the same.
+
+  Each named stream counts its own messages, so name one per room when a VU
+  sends to more than one. A LiveView that is joined again, after a dropped
+  connection or a navigation, starts afresh: what was sent while it was
+  away isn't counted.
   """
 
   alias Stampede.{Channels, Cookies, HTTP, Metrics}
@@ -70,6 +97,10 @@ defmodule Stampede.LiveView do
       `Stampede.HTTP` with its `:cookies` option, and adds to them, so a
       scenario can sign in over HTTP and then open a LiveView as that user.
       Defaults to `false`.
+    * `:keep` - a function that gets each diff the LiveView sends on its own
+      and returns whether to keep it for `await/2`. Other diffs are only
+      counted, which suits a VU that hears far more than it reads, such as
+      one that only checks deliveries. By default, the last 1,000 are kept.
     * `:max_redirects` - how many redirects to follow while loading the page,
       keeping the cookies they set. Defaults to `5`.
     * `:socket_path` - where the LiveView socket is mounted. Defaults to
@@ -89,6 +120,7 @@ defmodule Stampede.LiveView do
       Keyword.validate!(opts,
         headers: [],
         cookies: false,
+        keep: nil,
         max_redirects: 5,
         socket_path: "/live",
         timeout: 5_000,
@@ -109,6 +141,7 @@ defmodule Stampede.LiveView do
            Channels.connect(socket_url(page.url, opts[:socket_path]),
              params: params,
              headers: opts[:headers],
+             keep: opts[:keep],
              transport_opts: opts[:transport_opts]
            ) do
       join(socket, page.url, root, params, opts)
@@ -202,6 +235,11 @@ defmodule Stampede.LiveView do
       components are numbered from 1, in the order they first render.
     * `:timeout` - how long to wait for the reply, in milliseconds. Defaults
       to `5_000`.
+    * `:track` - `true`, or the name of a stream, such as `"room:1"`, to mark
+      the event so that every VU that gets it back from `push_event/3`
+      checks it arrived, once and in order. See "Delivery check" in the
+      module docs.
+      Defaults to `false`.
   """
   @spec click(t(), String.t(), map(), keyword()) :: {:ok, map() | nil} | {:error, term()}
   def click(%__MODULE__{} = view, event, value \\ %{}, opts \\ []) when is_map(value) do
@@ -406,14 +444,24 @@ defmodule Stampede.LiveView do
   defp follow(_url, reason, _opts), do: {:error, reason}
 
   defp push(view, type, event, value, opts) when is_binary(event) do
-    opts = Keyword.validate!(opts, target: nil, timeout: 5_000)
+    opts = Keyword.validate!(opts, target: nil, timeout: 5_000, track: false)
     payload = %{"type" => type, "event" => event, "value" => value}
     payload = if opts[:target], do: Map.put(payload, "cid", opts[:target]), else: payload
 
+    push_opts = [timeout: opts[:timeout], metric: "live.event", track: live_track(opts[:track])]
+
     view.socket
-    |> Channels.push(view.topic, "event", payload, timeout: opts[:timeout], metric: "live.event")
+    |> Channels.push(view.topic, "event", payload, push_opts)
     |> diff_uploads(view)
     |> event_result()
+  end
+
+  defp live_track(false), do: false
+  defp live_track(true), do: {:live, "default"}
+  defp live_track(stream) when is_binary(stream), do: {:live, stream}
+
+  defp live_track(other) do
+    raise ArgumentError, "expected :track to be a boolean or a string, got: #{inspect(other)}"
   end
 
   @types %{

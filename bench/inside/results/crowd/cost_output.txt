@@ -1,0 +1,5 @@
+no recording | app cpu s: 65.6 |  http.request 2830 80.85 8.20ms 8.69ms 11.97ms 12.97ms 16.16ms 48.55ms| iteration 2051 58.60 850.46ms 864.93ms 1.40s 1.54s 1.67s 1.85s|
+recording 100% | app cpu s: 59.2 |  http.request 2832 80.91 7.74ms 8.02ms 11.50ms 12.71ms 14.92ms 55.84ms| iteration 2050 58.57 857.57ms 864.93ms 1.43s 1.54s 1.71s 1.89s|
+no recording | app cpu s: 69.9 |  http.request 2833 80.94 8.05ms 8.69ms 11.50ms 12.97ms 14.92ms 30.65ms| iteration 2050 58.57 859.82ms 882.40ms 1.40s 1.51s 1.78s 2.00s|
+recording 100% | app cpu s: 71.5 |  http.request 2828 80.80 8.05ms 8.35ms 12.21ms 13.50ms 15.22ms 44.82ms| iteration 2057 58.77 858.49ms 882.40ms 1.40s 1.54s 1.74s 1.89s|
+  following a step costs the app about 3.9µs of CPU

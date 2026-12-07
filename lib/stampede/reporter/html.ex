@@ -14,11 +14,18 @@ defmodule Stampede.Reporter.HTML do
       database_settings: 1,
       decimal: 1,
       limit_headline: 1,
+      baseline_check: 1,
+      chaos_effects: 2,
       milliseconds: 1,
+      per_request: 1,
+      profile_size: 1,
+      scheduler_states: 1,
+      runs_note: 1,
       seconds: 1,
       stat: 2
     ]
 
+  alias Stampede.Reporter.Flame
   alias Stampede.Result
 
   # Charts are drawn in these units and scale to their box.
@@ -151,6 +158,25 @@ defmodule Stampede.Reporter.HTML do
   pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
   .errors td { vertical-align: top; text-align: left; }
   .queues { margin-top: 12px; font-size: 13px; }
+  .profiled { fill: var(--series-3); opacity: 0.35; }
+  .flame svg { margin-top: 12px; }
+  .flame text { fill: var(--ink); font-size: 11px; pointer-events: none; }
+  .flame g:hover rect { opacity: 0.75; }
+  .fk { fill: #d5dae2; }
+  .fa { fill: #f4bf8a; }
+  .fp { fill: #c3d5f4; }
+  .fd { fill: #e2d4f2; }
+  .key.fd { background: #e2d4f2; }
+  .key.fk { background: #d5dae2; }
+  .key.fa { background: #f4bf8a; }
+  .key.fp { background: #c3d5f4; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  td code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  td.jump { font-weight: 700; color: var(--critical); }
+  .chaos { stroke: var(--critical); stroke-width: 1.5; stroke-dasharray: 2 3; }
+  .chaos-label { fill: var(--critical); font-size: 10px; font-weight: 700; }
+  .wraps td:first-child { min-width: 15rem; }
+  .wraps td.wrap { white-space: normal; overflow-wrap: anywhere; text-align: left; min-width: 12rem; }
   """
 
   # Rules that nest, kept out of the parts so embedding can scope those.
@@ -406,11 +432,27 @@ defmodule Stampede.Reporter.HTML do
         do: charts(result),
         else: ~s(<p class="meta">Starting.</p>\n)
       ),
+      live_inside(run.timeline),
       if(last && last.metrics != %{},
         do: ["<h3>The last second</h3>\n", metrics_table(last.metrics)],
         else: []
       ),
       "</section>\n"
+    ]
+  end
+
+  # The latest look the probe took at the app's processes, and the latest
+  # profile, while the run goes.
+  defp live_inside(timeline) do
+    work = Enum.find_value(Enum.reverse(timeline), &get_in(&1, [:server, :work]))
+    profile = Enum.find_value(Enum.reverse(timeline), &get_in(&1, [:server, :profile]))
+
+    [
+      if(work, do: work_table(Stampede.Profile.work([work])), else: []),
+      if(profile,
+        do: functions_table(profile, "Where the busiest processes were, last profile"),
+        else: []
+      )
     ]
   end
 
@@ -466,7 +508,7 @@ defmodule Stampede.Reporter.HTML do
     missed = Map.get(totals, "delivery.missed", 0)
 
     rejoin =
-      case metrics["channel.rejoin"] do
+      case metrics["channel.rejoin"] || metrics["ws.reconnect"] do
         nil -> []
         rejoin -> [{"Rejoin p95", milliseconds(rejoin.p95), "after a dropped connection"}]
       end
@@ -540,18 +582,21 @@ defmodule Stampede.Reporter.HTML do
       section_start(id, result.scenario, status(result)),
       "Ran for ",
       seconds(result.duration),
+      escape(runs_note(result)),
       nodes(result.server),
       links,
       "</p></header>\n",
       verdict(result.limit),
       result_tiles(result),
       busy(busy_warning(result)),
+      chaos_table(result),
       charts(result, false),
       server(result),
       limit(result.limit),
       metrics(metrics),
       checks(checks),
       thresholds(result.thresholds),
+      baseline(result.baseline),
       errors(result.errors),
       timeline(result),
       "</section>\n"
@@ -566,6 +611,31 @@ defmodule Stampede.Reporter.HTML do
   defp status(%Result{passed?: false}), do: ~s(<span class="status failed">Failed</span>)
 
   # A --find-limit run leads with its answer.
+  defp chaos_table(%Result{chaos: [_ | _] = actions} = result) do
+    rows =
+      for {action, number} <- Enum.with_index(actions, 1) do
+        [
+          "#{number}. #{seconds(action.at)}",
+          {:wrap, escape(action.action)},
+          {:wrap,
+           [
+             if(action.ok?, do: "", else: ~s(<span class="status failed">failed</span> )),
+             escape(action.detail)
+           ]},
+          {:wrap, escape(chaos_effects(action, result.metrics))}
+        ]
+      end
+
+    [
+      "<h3>Chaos</h3>\n",
+      ~s(<p class="meta">What each action did to the users until the next one, or for two minutes, ),
+      "against the 30 seconds before it. The charts mark when each was taken.</p>\n",
+      table(["at", "action", "what it did", "what users saw"], rows, "wraps")
+    ]
+  end
+
+  defp chaos_table(_result), do: []
+
   defp verdict(nil), do: []
 
   # Holding all it was asked to try says nothing the Limit tile doesn't.
@@ -718,9 +788,207 @@ defmodule Stampede.Reporter.HTML do
         ],
         else: []
       ),
-      server_charts(result, false)
+      server_charts(result, false),
+      inside(result, server)
     ]
   end
+
+  ## Inside the app
+
+  # What the probe saw inside the app: what the schedulers did, which kinds
+  # of process did the work, where the busiest ones were, and the queries.
+  defp inside(result, server) do
+    {profile, title} = profile_shown(result.limit, server)
+
+    [
+      case server[:schedulers] do
+        nil ->
+          []
+
+        shares ->
+          [~s(<p class="meta">Scheduler time: ), escape(scheduler_states(shares)), "</p>\n"]
+      end,
+      work_table(server[:work]),
+      functions_table(profile, title),
+      Flame.render(profile, title),
+      steps_functions(result.limit),
+      queries_table(server[:queries])
+    ]
+  end
+
+  # A --find-limit run shows the step that failed, or else the last one.
+  defp profile_shown(%{steps: [_ | _] = steps} = limit, _server) do
+    step = limit.failed || List.last(steps)
+
+    case step[:profile] do
+      %{stacks: [_ | _]} = profile ->
+        what = if step.passed?, do: "the last step", else: "the step that failed"
+
+        {profile,
+         "Where the busiest processes were at #{amount(step.target, limit.by)} #{unit(limit.by)}, #{what}"}
+
+      _none ->
+        {nil, nil}
+    end
+  end
+
+  defp profile_shown(_limit, server), do: {server[:profile], "Where the busiest processes were"}
+
+  defp unit(:vus), do: "VUs"
+  defp unit(:rate), do: "iterations/s"
+
+  defp work_table(%{kinds: [_ | _] = kinds} = work) do
+    rows =
+      for kind <- kinds, kind.share >= 0.005 do
+        [escape(kind.kind), integer(kind.processes), percent(kind.share)]
+      end
+
+    note =
+      if work.estimated?,
+        do:
+          ~s(<p class="meta">Past 20,000 processes, from the named ones and a sample of the rest.</p>\n),
+        else: []
+
+    [
+      "<h3>Work by kind of process</h3>\n",
+      note,
+      table(["process", "processes", "share of the work"], rows)
+    ]
+  end
+
+  defp work_table(_none), do: []
+
+  defp functions_table(%{functions: [_ | _] = functions} = profile, title) do
+    rows =
+      for function <- Enum.take(functions, 12), function.self >= 0.005 do
+        [
+          escape(function.function),
+          percent(function.self),
+          percent(function.total),
+          {:wrap, escape(function[:line] || "")},
+          {:wrap,
+           escape(
+             if(function[:caller],
+               do:
+                 "#{function.caller}#{if function[:caller_line], do: " (#{function.caller_line})", else: ""}",
+               else: ""
+             )
+           )}
+        ]
+      end
+
+    [
+      "<h3>",
+      escape(title),
+      "</h3>\n",
+      ~s(<p class="meta">From ),
+      escape(profile_size(profile)),
+      ". Each function's own share of the work, and its share with what it called.</p>\n",
+      table(["function", "own", "with calls", "line", "called from, in the app"], rows, "wraps")
+    ]
+  end
+
+  defp functions_table(_profile, _title), do: []
+
+  # How the top functions of the last step grew from step to step. A share
+  # that at least doubled, by 10 points or more, is marked.
+  defp steps_functions(%{steps: [_, _ | _] = steps} = limit) do
+    profiled = Enum.filter(steps, &match?(%{profile: %{functions: [_ | _]}}, &1))
+    last = limit.failed || List.last(steps)
+
+    with [_, _ | _] <- profiled,
+         %{profile: %{functions: [_ | _] = top}} <- last do
+      names = top |> Enum.reject(&(&1.self < 0.01)) |> Enum.take(5) |> Enum.map(& &1.function)
+
+      rows =
+        for name <- names do
+          shares =
+            for step <- profiled do
+              Enum.find_value(step.profile.functions, 0.0, &(&1.function == name && &1.self))
+            end
+
+          first = hd(shares)
+
+          cells =
+            for share <- shares do
+              if share >= 2 * first and share - first >= 0.1,
+                do: {:jump, percent(share)},
+                else: percent(share)
+            end
+
+          [escape(name) | cells]
+        end
+
+      header = [
+        "function" | Enum.map(profiled, &"#{amount(&1.target, limit.by)} #{unit(limit.by)}")
+      ]
+
+      [
+        "<h3>Functions by step</h3>\n",
+        ~s(<p class="meta">Each function's own share of the busiest processes' work at each step.</p>\n),
+        table(header, rows)
+      ]
+    else
+      _ -> []
+    end
+  end
+
+  defp steps_functions(_limit), do: []
+
+  defp queries_table([_ | _] = queries) do
+    postgres? = Enum.any?(queries, &Map.has_key?(&1, :postgres))
+    per? = Enum.any?(queries, &Map.has_key?(&1, :per_request))
+    callers? = Enum.any?(queries, &Map.has_key?(&1, :caller))
+
+    rows =
+      for query <- queries do
+        [
+          ["<code>", escape(query.query), "</code>"],
+          integer(query.count)
+        ] ++
+          if(per?,
+            do: [if(query[:per_request], do: per_request(query.per_request), else: "–")],
+            else: []
+          ) ++
+          [
+            decimal(query.rate),
+            milliseconds(query.p50),
+            milliseconds(query.p95),
+            milliseconds(query.max)
+          ] ++
+          if(callers?, do: [{:wrap, escape(query[:caller] || "")}], else: []) ++
+          case {postgres?, query[:postgres]} do
+            {false, _} -> []
+            {true, nil} -> ["–", "–"]
+            {true, postgres} -> [milliseconds(postgres.mean), decimal(postgres.rows)]
+          end
+      end
+
+    header =
+      ["query", "count"] ++
+        if(per?, do: ["per request"], else: []) ++
+        ["rate/s", "p50", "p95", "max"] ++
+        if(callers?, do: ["called from"], else: []) ++
+        if(postgres?, do: ["postgres mean", "rows each"], else: [])
+
+    note =
+      if postgres?,
+        do: " Postgres's own mean time and rows per call come from pg_stat_statements.",
+        else: ""
+
+    [
+      "<h3>Queries</h3>\n",
+      ~s(<p class="meta">Timed by the app's Ecto repos, the ones that took the most time in all first.),
+      note,
+      "</p>\n",
+      table(header, rows, "wraps")
+    ]
+  end
+
+  defp queries_table(_none), do: []
+
+  defp percent(share) when share >= 0.1, do: "#{round(share * 100)}%"
+  defp percent(share), do: :erlang.float_to_binary(share * 100, decimals: 1) <> "%"
 
   defp busy(nil), do: []
 
@@ -857,7 +1125,8 @@ defmodule Stampede.Reporter.HTML do
     vus =
       chart("VUs", result, [{"VUs", 1, Enum.map(timeline, & &1.vus)}], :count,
         area: true,
-        bands: if(result.limit, do: result.limit.steps, else: [])
+        bands: if(result.limit, do: result.limit.steps, else: []),
+        profiled: profiled(timeline)
       )
 
     [
@@ -916,6 +1185,34 @@ defmodule Stampede.Reporter.HTML do
         chart("Server processes", result, [{"processes", 1, values.(:processes, & &1)}], :count),
         chart("Server run queue", result, [{"run queue", 1, values.(:run_queue, & &1)}], :count)
       ]
+
+      server =
+        if Enum.any?(timeline, &get_in(&1, [:server, :schedulers])) do
+          state = fn key ->
+            Enum.map(timeline, fn point ->
+              case get_in(point, [:server, :schedulers]) do
+                %{} = shares -> (shares[key] || 0) * 100
+                nil -> nil
+              end
+            end)
+          end
+
+          server ++
+            [
+              chart(
+                "Server scheduler time, %",
+                result,
+                [
+                  {"running code", 1, state.(:code)},
+                  {"other, mostly spinning", 2, state.(:other)},
+                  {"garbage collecting", 3, state.(:gc)}
+                ],
+                :percent
+              )
+            ]
+        else
+          server
+        end
 
       database = database_charts(result)
 
@@ -1022,6 +1319,8 @@ defmodule Stampede.Reporter.HTML do
       escape(title),
       ~s(">\n),
       bands(Keyword.get(opts, :bands, []), x, result.duration, height),
+      profiled(Keyword.get(opts, :profiled, []), x, height),
+      chaos_lines(result.timeline, x, height),
       y_axis(ticks, y, unit, width),
       x_axis(result.duration, width, height),
       limit_lines(limits, top, y, width),
@@ -1047,6 +1346,46 @@ defmodule Stampede.Reporter.HTML do
         "</text>\n"
       ]
     end
+  end
+
+  # The seconds the probe profiled the app, which costs it some CPU, as
+  # spans of {from, to}.
+  defp profiled(timeline) do
+    timeline
+    |> Enum.chunk_by(&Map.get(&1, :profiled?, false))
+    |> Enum.flat_map(fn
+      [%{profiled?: true} = first | _] = chunk -> [{first.at - 1_000, List.last(chunk).at}]
+      _chunk -> []
+    end)
+  end
+
+  defp profiled(spans, x, height) do
+    for {from, to} <- spans do
+      left = round1(x.(max(from, 0)))
+
+      [
+        ~s(<rect class="profiled" x="#{left}" y="#{height - @bottom - 4}" width="#{round1(max(x.(to) - left, 1))}" height="4">),
+        "<title>profiled</title></rect>\n"
+      ]
+    end
+  end
+
+  # Where chaos actions were taken, numbered as in the chaos table.
+  defp chaos_lines(timeline, x, height) do
+    timeline
+    |> Enum.filter(&Map.has_key?(&1, :chaos))
+    |> Enum.with_index(1)
+    |> Enum.map(fn {point, number} ->
+      position = round1(x.(point.at - 1_000))
+
+      [
+        ~s(<line class="chaos" x1="#{position}" x2="#{position}" y1="#{@top}" y2="#{height - @bottom}">),
+        "<title>",
+        escape(Enum.join(point.chaos, "; ")),
+        "</title></line>",
+        ~s(<text class="chaos-label" x="#{round1(position + 3)}" y="#{@top + 10}">#{number}</text>\n)
+      ]
+    end)
   end
 
   defp limit_lines(limits, top, y, width) do
@@ -1223,6 +1562,38 @@ defmodule Stampede.Reporter.HTML do
     ["<h3>Thresholds</h3>\n", table(["metric", "stat", "limit", "value", "status"], rows)]
   end
 
+  defp baseline(nil), do: []
+
+  defp baseline(%{checks: [], file: file}) do
+    [
+      "<h3>Against the baseline</h3>\n",
+      ~s(<p class="meta">Nothing to compare with),
+      if(file, do: [" in ", escape(file)], else: []),
+      ".</p>\n"
+    ]
+  end
+
+  defp baseline(%{checks: checks} = baseline) do
+    rows =
+      for check <- checks do
+        status =
+          case check.status do
+            "pass" -> ~s(<span class="status passed">pass</span>)
+            "slower" -> ~s(<span class="status failed">slower</span>)
+            "maybe_slower" -> ~s(<span class="status">maybe</span>)
+            "no_baseline" -> ~s(<span class="status">new</span>)
+          end
+
+        [{:wrap, escape(baseline_check(check))}, status]
+      end
+
+    [
+      "<h3>Against the baseline</h3>\n",
+      if(baseline.file, do: [~s(<p class="meta">), escape(baseline.file), "</p>\n"], else: []),
+      table(["check", "status"], rows, "wraps")
+    ]
+  end
+
   defp errors([]), do: []
 
   defp errors(errors) do
@@ -1259,12 +1630,25 @@ defmodule Stampede.Reporter.HTML do
     ["<details><summary>Timeline</summary>\n", table(header, rows), "</details>\n"]
   end
 
-  defp table(header, rows) do
+  defp table(header, rows, class \\ nil) do
     [
-      ~s(<div class="table-wrap"><table>\n<thead><tr>),
+      if(class,
+        do: ~s(<div class="table-wrap #{class}"><table>\n<thead><tr>),
+        else: ~s(<div class="table-wrap"><table>\n<thead><tr>)
+      ),
       Enum.map(header, &["<th>", &1, "</th>"]),
       "</tr></thead>\n<tbody>\n",
-      Enum.map(rows, fn row -> ["<tr>", Enum.map(row, &["<td>", &1, "</td>"]), "</tr>\n"] end),
+      Enum.map(rows, fn row ->
+        [
+          "<tr>",
+          Enum.map(row, fn
+            {:jump, cell} -> [~s(<td class="jump">), cell, "</td>"]
+            {:wrap, cell} -> [~s(<td class="wrap">), cell, "</td>"]
+            cell -> ["<td>", cell, "</td>"]
+          end),
+          "</tr>\n"
+        ]
+      end),
       "</tbody></table></div>\n"
     ]
   end

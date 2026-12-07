@@ -124,4 +124,65 @@ defmodule Mix.Tasks.Stampede.CompareTest do
       Compare.run([base, invalid])
     end
   end
+
+  test "shows where the app's work and its queries changed, when both runs probed it", %{
+    tmp_dir: tmp_dir
+  } do
+    server = fn functions, p95 ->
+      %{
+        busy: 0.5,
+        memory: 1,
+        processes: 1,
+        run_queue: 0,
+        nodes: ["app@h"],
+        queues: [],
+        profile: %{functions: functions},
+        queries: [%{query: "select * from posts where id = $1", count: 10, p95: p95}]
+      }
+    end
+
+    base =
+      write!(tmp_dir, "base.json", [
+        %{
+          result(Lobby, %{"iteration" => timing(10.0)})
+          | server:
+              server.(
+                [
+                  %{function: "MyApp.Feed.render/1", self: 0.2},
+                  %{function: "Jason.encode/2", self: 0.1}
+                ],
+                2.0
+              )
+        }
+      ])
+
+    head =
+      write!(tmp_dir, "head.json", [
+        %{
+          result(Lobby, %{"iteration" => timing(12.0)})
+          | server:
+              server.(
+                [
+                  %{function: "MyApp.Feed.render/1", self: 0.55},
+                  %{function: "Jason.encode/2", self: 0.1}
+                ],
+                9.0
+              )
+        }
+      ])
+
+    {0, output, _errors} = compare([base, head])
+
+    assert output =~
+             ~r/where the busiest processes spent their work\n\s+function\s+base\s+head\s+change\n/
+
+    assert output =~ ~r/MyApp.Feed.render\/1\s+20.0%\s+55.0%\s+\+35.0 pts\n/
+    refute output =~ "Jason.encode/2"
+    assert output =~ ~r/select \* from posts where id = \$1\s+2.00ms\s+9.00ms\s+\+350.0%/
+
+    {0, markdown, _errors} = compare([base, head, "--format", "markdown"])
+    assert markdown =~ "#### Where the busiest processes spent their work"
+    assert markdown =~ "| MyApp.Feed.render/1 | 20.0% | 55.0% | +35.0 pts |"
+    assert markdown =~ "| `select * from posts where id = $1` | 2.00ms | 9.00ms | +350.0% |"
+  end
 end

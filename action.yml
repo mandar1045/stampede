@@ -1,0 +1,95 @@
+name: Stampede load test
+description: >-
+  Load tests a Phoenix app on a pull request and on the branch it goes into,
+  on the same machine, and comments with what got slower.
+branding:
+  icon: activity
+  color: purple
+
+inputs:
+  scenario:
+    description: The scenario file to run, such as loadtest/home.exs.
+    required: true
+  start:
+    description: The command that starts the app, such as mix phx.server. It runs in the background.
+    required: true
+  ready-url:
+    description: A URL that answers once the app is up.
+    default: http://localhost:4000/
+  setup:
+    description: A command run on each branch before the app starts, such as mix ecto.migrate.
+    default: ""
+  repeat:
+    description: How many times to run each branch after a warm-up. Each number is the median of the runs.
+    default: "3"
+  max-regression:
+    description: How many percent slower a timing's p95 may get, in every run, before it fails.
+    default: "20"
+  args:
+    description: Other options for mix stampede.run, such as --duration 1m.
+    default: ""
+  comment:
+    description: Whether to comment on the pull request with the comparison.
+    default: "true"
+  token:
+    description: The token to comment with.
+    default: ${{ github.token }}
+
+outputs:
+  passed:
+    description: Whether the thresholds held, and nothing got slower than the base branch.
+    value: ${{ steps.head.outputs.passed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Load test the base branch
+      if: github.event_name == 'pull_request'
+      shell: bash
+      run: bash "${{ github.action_path }}/ci/run.sh" base "${{ github.event.pull_request.base.sha }}"
+      env:
+        STAMPEDE_SCENARIO: ${{ inputs.scenario }}
+        STAMPEDE_START: ${{ inputs.start }}
+        STAMPEDE_READY_URL: ${{ inputs.ready-url }}
+        STAMPEDE_SETUP: ${{ inputs.setup }}
+        STAMPEDE_REPEAT: ${{ inputs.repeat }}
+        STAMPEDE_ARGS: ${{ inputs.args }}
+
+    - name: Load test this branch
+      id: head
+      shell: bash
+      run: bash "${{ github.action_path }}/ci/run.sh" head "${{ github.event.pull_request.head.sha || github.sha }}"
+      env:
+        STAMPEDE_SCENARIO: ${{ inputs.scenario }}
+        STAMPEDE_START: ${{ inputs.start }}
+        STAMPEDE_READY_URL: ${{ inputs.ready-url }}
+        STAMPEDE_SETUP: ${{ inputs.setup }}
+        STAMPEDE_REPEAT: ${{ inputs.repeat }}
+        STAMPEDE_MAX_REGRESSION: ${{ inputs.max-regression }}
+        STAMPEDE_ARGS: ${{ inputs.args }}
+
+    - name: Comment on the pull request
+      if: always() && github.event_name == 'pull_request' && inputs.comment == 'true'
+      shell: bash
+      run: bash "${{ github.action_path }}/ci/comment.sh"
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        STAMPEDE_REPO: ${{ github.repository }}
+        STAMPEDE_PR: ${{ github.event.pull_request.number }}
+        STAMPEDE_MAX_REGRESSION: ${{ inputs.max-regression }}
+        STAMPEDE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+    - name: Keep the results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: stampede-results
+        path: |
+          stampede-*.json
+          stampede-report.html
+          stampede-*-server.log
+        if-no-files-found: ignore
+
+    - name: Fail on a regression
+      shell: bash
+      run: test "${{ steps.head.outputs.passed }}" = true

@@ -9,10 +9,11 @@ defmodule Stampede.Probe do
   # code is loaded there and removed afterwards.
 
   alias Stampede.Metrics
-  alias Stampede.Probe.Agent
+  alias Stampede.Probe.{Agent, Chaos, Crowd, Profiler, Queries, Work}
 
-  @modules [Agent, Metrics]
-  @stop_timeout 5_000
+  @modules [Agent, Chaos, Crowd, Metrics, Profiler, Queries, Work]
+  # Long enough for a profile that was under way to finish.
+  @stop_timeout 12_000
 
   # Starts an agent on each of `nodes`, sending to the calling process.
   def start(nil), do: %{}
@@ -29,45 +30,95 @@ defmodule Stampede.Probe do
     end)
   end
 
-  # Stops the agents and returns the rows of what they timed. An app that
-  # crashed during the run can't answer, so `latest` has the last rows each
-  # agent sent.
+  # Readies `node` to run Stampede's code there, as for the agent, for
+  # something else, and returns what `release/1` undoes.
+  def prepare(node) do
+    connect!(node)
+    %{node: node, loaded: load(node)}
+  end
+
+  def release(prepared), do: unload(prepared)
+
+  # Stops the agents and returns, for each, the rows of what they timed, the
+  # rows of the queries they timed, and any profile that was under way. An
+  # app that crashed during the run can't answer, so `latest` has the last
+  # rows each agent sent.
   def stop(probes, latest \\ %{}) do
     for {pid, probe} <- probes do
       send(pid, :stop)
-      rows = await_rows(pid, probe.monitor, Map.get(latest, pid, []))
+      latest = Map.get(latest, pid, %{rows: [], queries: []})
+      done = await_done(pid, probe.monitor, latest, %{profiles: [], marks: [], statements: []})
       unload(probe)
-      rows
+      done
     end
   end
 
-  defp await_rows(pid, monitor, latest) do
+  # What came in after the run stopped listening is kept too: a profile under
+  # way, and what the last step of a --find-limit run did to the queries.
+  defp await_done(pid, monitor, latest, late) do
     receive do
-      {:probe, ^pid, _sample} ->
-        await_rows(pid, monitor, latest)
-
-      {:probe_queues, ^pid, _queues} ->
-        await_rows(pid, monitor, latest)
-
       {:probe_rows, ^pid, rows} ->
-        await_rows(pid, monitor, rows)
+        await_done(pid, monitor, rows, late)
+
+      {:probe_profile, ^pid, ref, profile} ->
+        await_done(pid, monitor, latest, %{late | profiles: [{ref, profile} | late.profiles]})
+
+      {:probe_mark, ^pid, index, data} ->
+        await_done(pid, monitor, latest, %{late | marks: [{index, data} | late.marks]})
+
+      {:probe_statements, ^pid, index, statements} ->
+        late = %{late | statements: [{index, statements} | late.statements]}
+        await_done(pid, monitor, latest, late)
 
       {:probe_done, ^pid, rows} ->
         Process.demonitor(monitor, [:flush])
-        rows
+        flush(pid)
+        Map.merge(rows, late)
 
       {:DOWN, ^monitor, :process, ^pid, _reason} ->
-        latest
+        flush(pid)
+        Map.merge(latest, late)
     after
       @stop_timeout ->
         Process.demonitor(monitor, [:flush])
-        latest
+        flush(pid)
+        Map.merge(latest, late)
+    end
+  end
+
+  # What an agent sent while it stopped, which the run no longer needs.
+  defp flush(pid) do
+    receive do
+      {tag, ^pid, _} when tag in [:probe, :probe_queues, :probe_work] -> flush(pid)
+    after
+      0 -> :ok
     end
   end
 
   # A second of a run with several probes: adds up what can be added, and
   # keeps the busiest node's load.
   def merge_samples(samples) do
+    # What the schedulers did is the nodes' average.
+    schedulers = for %{schedulers: %{} = shares} <- samples, do: shares
+
+    samples
+    |> Enum.map(&Map.delete(&1, :schedulers))
+    |> merge_numbers()
+    |> then(fn
+      merged when schedulers == [] ->
+        merged
+
+      merged ->
+        average =
+          schedulers
+          |> Enum.reduce(%{}, &Map.merge(&2, &1, fn _state, a, b -> a + b end))
+          |> Map.new(fn {state, sum} -> {state, sum / length(schedulers)} end)
+
+        Map.put(merged, :schedulers, average)
+    end)
+  end
+
+  defp merge_numbers(samples) do
     Enum.reduce(samples, fn sample, merged ->
       Map.merge(merged, sample, fn
         :busy, a, b ->
@@ -149,27 +200,62 @@ defmodule Stampede.Probe do
               "elixir --name loader@127.0.0.1 --cookie <the app's cookie> -S mix stampede.run ..."
     end
 
-    if not Node.connect(node) do
+    if not hidden_connect(node) do
       raise ArgumentError,
             "could not connect to #{node} to probe it, check that it's running, " <>
               "and that this node has the same cookie"
     end
   end
 
-  # Returns the modules it had to load, which are only those the node lacks.
+  # A hidden connection keeps this node out of the app's cluster: the app's
+  # :global, and libraries that follow which nodes are up, don't count it.
+  defp hidden_connect(node) do
+    if function_exported?(:net_kernel, :hidden_connect_node, 1),
+      do: :net_kernel.hidden_connect_node(node),
+      else: Node.connect(node)
+  end
+
+  # Returns the modules it had to load: those the node lacks, and those it
+  # has from another version of Stampede, along with that version's code, to
+  # put back after.
   defp load(node) when node == node(), do: []
 
   defp load(node) do
-    for module <- @modules, not call(node, Code, :ensure_loaded?, [module]) do
+    for module <- @modules,
+        theirs = loaded(node, module),
+        theirs != :same do
       {^module, binary, file} = :code.get_object_code(module)
       {:module, ^module} = call(node, :code, :load_binary, [module, file, binary])
-      module
+      {module, theirs}
+    end
+  end
+
+  defp loaded(node, module) do
+    cond do
+      not call(node, Code, :ensure_loaded?, [module]) ->
+        :none
+
+      call(node, module, :module_info, [:md5]) == module.module_info(:md5) ->
+        :same
+
+      true ->
+        case call(node, :code, :get_object_code, [module]) do
+          {^module, binary, file} -> {binary, file}
+          :error -> :none
+        end
     end
   end
 
   defp unload(%{node: node, loaded: loaded}) do
-    for module <- loaded do
-      call(node, :code, :delete, [module])
+    for {module, theirs} <- loaded do
+      case theirs do
+        :none ->
+          call(node, :code, :delete, [module])
+
+        {binary, file} ->
+          call(node, :code, :load_binary, [module, file, binary])
+      end
+
       call(node, :code, :soft_purge, [module])
     end
   catch
@@ -197,16 +283,13 @@ defmodule Stampede.Probe.Agent do
   # app's pool, and sends Postgres's own numbers every second too.
 
   alias Stampede.Metrics
+  alias Stampede.Probe.{Profiler, Queries, Work}
 
   @interval 1_000
-  # Asking a process for its queue wakes it, so on a node with a process per
-  # connection, a full scan wakes them all, and costs the app real CPU. Past
-  # this many, it only asks the named ones, where bottlenecks usually are,
-  # such as a PubSub or a pool, and a few others picked at random.
-  @scan_every 10
-  @scan_all_up_to 20_000
-  @scan_sample 1_000
-  @long_queue 100
+  @backtrace_depth 40
+  # Every this many seconds, it looks at the processes, see Stampede.Probe.Work.
+  @scan_every 5
+  @rows_every 10
 
   @timings %{
     [:phoenix, :endpoint, :stop] => "server.http",
@@ -219,27 +302,47 @@ defmodule Stampede.Probe.Agent do
   def start(controller), do: {:ok, spawn(fn -> init(controller) end)}
 
   defp init(controller) do
+    Process.put(:"$initial_call", {Stampede.Probe, :agent, 0})
     monitor = Process.monitor(controller)
     Process.flag(:priority, :high)
     :erlang.system_flag(:scheduler_wall_time, true)
+    {schedulers_on?, schedulers} = Work.schedulers_start()
+    # Stacks are only as deep as this, which is 8 by default, and an app's
+    # own functions are often further from where the work happens.
+    backtrace_depth = :erlang.system_flag(:backtrace_depth, @backtrace_depth)
     table = Metrics.new()
+    queries = Queries.new()
     pool = :ets.new(__MODULE__, [:public, :set, write_concurrency: true])
     repos = repos()
-    attach(table, pool, repos)
-    start_database(repos)
+    attach(table, queries, pool, repos)
+    database = start_database(repos)
     Process.send_after(self(), :sample, @interval)
 
-    loop(%{
+    %{
       controller: controller,
       monitor: monitor,
       table: table,
+      queries: queries,
+      marked: %{},
+      requests: 0,
       scheduler_time: scheduler_time(),
+      schedulers: schedulers,
+      schedulers_on?: schedulers_on?,
+      backtrace_depth: backtrace_depth,
       ticks: 0,
       pool: pool,
       pool_size: pool_size(repos),
       pool_last: {0, 0},
-      database: nil
-    })
+      database: nil,
+      database_pid: database,
+      work: nil,
+      scanning?: false,
+      busiest: [],
+      clogged: [],
+      profiling: %{}
+    }
+    |> start_scan()
+    |> loop()
   end
 
   defp loop(%{monitor: monitor} = state) do
@@ -248,9 +351,15 @@ defmodule Stampede.Probe.Agent do
         Process.send_after(self(), :sample, @interval)
         state |> sample() |> scan() |> loop()
 
-      {:queues, queues} ->
-        if queues != [], do: send(state.controller, {:probe_queues, self(), queues})
-        loop(state)
+      {:scanned, work, queues, busiest, scan} ->
+        if work, do: send(state.controller, {:probe_work, self(), work})
+
+        if queues != [] do
+          send(state.controller, {:probe_queues, self(), Enum.map(queues, &Map.delete(&1, :pid))})
+        end
+
+        clogged = Enum.map(queues, &{&1.pid, &1.process})
+        loop(%{state | work: scan, scanning?: false, busiest: busiest, clogged: clogged})
 
       {:database, database} ->
         # A newer reading replaces one not sent yet, but not the settings it had.
@@ -262,18 +371,136 @@ defmodule Stampede.Probe.Agent do
 
         loop(%{state | database: database})
 
+      {:mark, index} ->
+        if state.database_pid, do: send(state.database_pid, {:statements, :mark, index})
+        loop(mark(state, index))
+
+      {:statements, index, statements} when is_integer(index) ->
+        send(state.controller, {:probe_statements, self(), index, statements})
+        loop(state)
+
+      {:profile, ref, duration} ->
+        loop(profile(state, ref, duration))
+
+      {:profiled, ref, profile} ->
+        send(state.controller, {:probe_profile, self(), ref, profile})
+        loop(%{state | profiling: Map.delete(state.profiling, ref)})
+
       :stop ->
-        detach()
-        send(state.controller, {:probe_done, self(), Metrics.rows(state.table)})
+        finish(state)
+        await_profiles(state)
+        rows = Map.put(rows(state), :run_statements, statements(state))
+        send(state.controller, {:probe_done, self(), rows})
 
       {:DOWN, ^monitor, :process, _pid, _reason} ->
-        detach()
+        finish(state)
     end
+  end
+
+  defp finish(state) do
+    detach()
+    Work.schedulers_stop(state.schedulers_on?)
+
+    # Another run may have raised it, and is the one to put it back.
+    if state.backtrace_depth != @backtrace_depth,
+      do: :erlang.system_flag(:backtrace_depth, state.backtrace_depth)
+  end
+
+  # A profile under way when the run ends is often of the step that failed,
+  # which is the one most worth having.
+  defp await_profiles(%{profiling: profiling}) when map_size(profiling) == 0, do: :ok
+
+  defp await_profiles(state) do
+    receive do
+      {:profiled, ref, profile} ->
+        send(state.controller, {:probe_profile, self(), ref, profile})
+        await_profiles(%{state | profiling: Map.delete(state.profiling, ref)})
+    after
+      10_000 -> :ok
+    end
+  end
+
+  # Every query is timed once, by its SQL, and they add up to
+  # "server.ecto.query" here.
+  defp rows(state) do
+    queries = query_rows(state.queries)
+
+    all =
+      for {{:timing, _id, bucket}, count} <- queries, reduce: %{} do
+        acc -> Map.update(acc, {:timing, "server.ecto.query", bucket}, count, &(&1 + count))
+      end
+
+    sum = Enum.sum(for {{:sum, _id}, sum} <- queries, do: sum)
+    all = if all == %{}, do: [], else: [{{:sum, "server.ecto.query"}, sum} | Map.to_list(all)]
+
+    %{rows: Metrics.rows(state.table) ++ all, queries: queries}
+  end
+
+  # What Postgres counted for each statement over the whole run.
+  defp statements(%{database_pid: nil}), do: []
+
+  defp statements(state) do
+    send(state.database_pid, {:statements, :stop, nil})
+    await_statements(state)
+  end
+
+  # A step's statements may come first, and are sent on.
+  defp await_statements(state) do
+    receive do
+      {:statements, :run, statements} ->
+        statements
+
+      {:statements, index, statements} ->
+        send(state.controller, {:probe_statements, self(), index, statements})
+        await_statements(state)
+    after
+      2_000 -> []
+    end
+  end
+
+  # Only what a summary of the queries needs.
+  defp query_rows(queries) do
+    for {key, _value} = row <- Metrics.rows(queries),
+        match?({:timing, _, _}, key) or match?({:sum, _}, key) or match?({:text, _}, key) or
+          match?({:caller, _, _}, key),
+        do: row
+  end
+
+  # The queries since the last mark, for a step of a --find-limit run.
+  defp mark(state, index) do
+    rows = query_rows(state.queries)
+    counts = for {key, value} <- rows, is_integer(value), into: %{}, do: {key, value}
+    delta = Metrics.delta(counts, state.marked)
+    texts = for {{:text, _id}, _text} = row <- rows, do: row
+    requests = requests(Metrics.rows(state.table))
+
+    send(
+      state.controller,
+      {:probe_mark, self(), index,
+       %{queries: Map.to_list(delta) ++ texts, requests: requests - state.requests}}
+    )
+
+    %{state | marked: counts, requests: requests}
+  end
+
+  # Profiles the busiest processes of the last look, and those with the
+  # longest queues, as one that can't keep up is always busy. Before the
+  # first look, the profiler finds them itself.
+  defp profile(state, ref, duration) do
+    targets =
+      case Enum.uniq_by(state.clogged ++ state.busiest, &elem(&1, 0)) do
+        [] -> :busiest
+        targets -> targets
+      end
+
+    Profiler.start(targets, duration, self(), ref)
+    %{state | profiling: Map.put(state.profiling, ref, true)}
   end
 
   defp sample(state) do
     scheduler_time = scheduler_time()
     memory = :erlang.memory()
+    {schedulers, counters} = Work.schedulers(state.schedulers)
 
     {pool, pool_last} = pool_sample(state)
 
@@ -284,6 +511,7 @@ defmodule Stampede.Probe.Agent do
         processes: :erlang.system_info(:process_count),
         run_queue: :erlang.statistics(:total_run_queue_lengths)
       }
+      |> put_some(:schedulers, schedulers)
       |> put_some(:pool, pool)
       |> put_some(:database, state.database)
 
@@ -292,10 +520,19 @@ defmodule Stampede.Probe.Agent do
     %{
       state
       | scheduler_time: scheduler_time,
+        schedulers: counters,
         ticks: state.ticks + 1,
         pool_last: pool_last,
         database: nil
     }
+  end
+
+  # What the app was asked to do, to say how many queries each took.
+  defp requests(rows) do
+    Enum.sum(
+      for name <- ~w(server.http server.channel.event server.live.event),
+          do: Metrics.count(rows, name)
+    )
   end
 
   defp put_some(map, _key, nil), do: map
@@ -307,10 +544,11 @@ defmodule Stampede.Probe.Agent do
 
   defp pool_sample(state) do
     {sum, count} =
-      case :ets.lookup(state.pool, :wait) do
-        [{:wait, sum, count}] -> {sum, count}
-        [] -> {0, 0}
-      end
+      state.pool
+      |> :ets.tab2list()
+      |> Enum.reduce({0, 0}, fn {_key, sum, count}, {sums, counts} ->
+        {sums + sum, counts + count}
+      end)
 
     {last_sum, last_count} = state.pool_last
     queries = count - last_count
@@ -318,48 +556,28 @@ defmodule Stampede.Probe.Agent do
     {%{size: state.pool_size, queries: queries, wait_ms: wait_ms}, {sum, count}}
   end
 
-  defp scan(%{ticks: ticks} = state) when rem(ticks, @scan_every) == 1 do
+  defp scan(%{ticks: ticks} = state) do
+    if rem(ticks, @rows_every) == 1,
+      do: send(state.controller, {:probe_rows, self(), rows(state)})
+
+    if rem(ticks, @scan_every) == 1, do: start_scan(state), else: state
+  end
+
+  # A look at the processes runs apart from the agent, which keeps sending
+  # every second meanwhile. The first one is only to measure from.
+  defp start_scan(%{scanning?: true} = state), do: state
+
+  defp start_scan(state) do
     agent = self()
-    spawn(fn -> send(agent, {:queues, longest_queues()}) end)
-    send(state.controller, {:probe_rows, self(), Metrics.rows(state.table)})
-    state
-  end
+    scan = state.work
 
-  defp scan(state), do: state
-
-  defp longest_queues do
-    processes_to_scan()
-    |> Enum.flat_map(fn pid ->
-      case Process.info(pid, :message_queue_len) do
-        {:message_queue_len, length} when length >= @long_queue -> [{length, pid}]
-        _short_or_gone -> []
-      end
+    spawn(fn ->
+      Process.put(:"$initial_call", {Stampede.Probe, :scan, 0})
+      {work, queues, busiest, scan} = Work.scan(scan || Work.new())
+      send(agent, {:scanned, work, queues, busiest, scan})
     end)
-    |> Enum.sort(:desc)
-    |> Enum.take(5)
-    |> Enum.map(fn {length, pid} -> %{length: length, process: describe(pid)} end)
-  end
 
-  defp processes_to_scan do
-    if :erlang.system_info(:process_count) <= @scan_all_up_to do
-      Process.list()
-    else
-      named = for name <- Process.registered(), pid = Process.whereis(name), do: pid
-      Enum.uniq(named ++ Enum.take_random(Process.list(), @scan_sample))
-    end
-  end
-
-  defp describe(pid) do
-    case Process.info(pid, [:registered_name, :dictionary, :current_function]) do
-      nil ->
-        "gone"
-
-      info ->
-        case info[:registered_name] do
-          name when is_atom(name) and name not in [nil, []] -> inspect(name)
-          _none -> inspect(info[:dictionary][:"$initial_call"] || info[:current_function])
-        end
-    end
+    %{state | scanning?: true}
   end
 
   defp scheduler_time do
@@ -381,12 +599,14 @@ defmodule Stampede.Probe.Agent do
     if total > 0, do: active / total, else: 0.0
   end
 
-  defp attach(table, pool, repos) do
-    if Code.ensure_loaded?(:telemetry) do
+  defp attach(table, queries, pool, repos) do
+    if telemetry?() do
       events = Map.merge(@timings, Map.new(repos, &{query_event(&1), :ecto}))
 
       :telemetry.attach_many(handler(), Map.keys(events), &__MODULE__.handle_event/4, %{
         table: table,
+        queries: queries,
+        own: Work.own_apps(),
         pool: pool,
         events: events
       })
@@ -410,7 +630,12 @@ defmodule Stampede.Probe.Agent do
   defp pool_size(repos), do: repos |> Enum.map(&(repo_config(&1)[:pool_size] || 10)) |> Enum.sum()
 
   defp detach do
-    if Code.ensure_loaded?(:telemetry), do: :telemetry.detach(handler())
+    if telemetry?(), do: :telemetry.detach(handler())
+  end
+
+  # Telemetry may be on the code path without having been started.
+  defp telemetry? do
+    Code.ensure_loaded?(:telemetry) and Process.whereis(:telemetry_handler_table) != nil
   end
 
   defp handler, do: {__MODULE__, self()}
@@ -430,10 +655,10 @@ defmodule Stampede.Probe.Agent do
   end
 
   @doc false
-  def handle_event(event, measurements, _metadata, %{table: table, events: events} = config) do
+  def handle_event(event, measurements, metadata, %{table: table, events: events} = config) do
     case events[event] do
       :ecto ->
-        record(table, "server.ecto.query", measurements[:total_time])
+        Queries.record(config.queries, metadata[:query], measurements[:total_time], config.own)
         record(table, "server.ecto.queue", measurements[:queue_time])
         count_wait(config.pool, measurements[:queue_time])
 
@@ -443,7 +668,7 @@ defmodule Stampede.Probe.Agent do
   end
 
   defp record(table, name, duration) when is_integer(duration) and duration >= 0 do
-    Metrics.record(table, name, duration)
+    Metrics.record_quietly(table, name, duration)
   end
 
   defp record(_table, _name, _duration), do: :ok
@@ -454,7 +679,9 @@ defmodule Stampede.Probe.Agent do
         do: System.convert_time_unit(queue_time, :native, :microsecond),
         else: 0
 
-    :ets.update_counter(pool, :wait, [{2, waited}, {3, 1}], {:wait, 0, 0})
+    # A row per scheduler, as every query in the app comes through here.
+    key = {:wait, :erlang.system_info(:scheduler_id)}
+    :ets.update_counter(pool, key, [{2, waited}, {3, 1}], {key, 0, 0})
   end
 
   @database_keys [
@@ -503,7 +730,11 @@ defmodule Stampede.Probe.Agent do
     with repo when repo != nil <- Enum.find(repos, &postgres?/1) do
       opts = repo |> repo_config() |> Keyword.take(@database_keys) |> Keyword.put(:pool_size, 1)
       agent = self()
-      spawn(fn -> database_init(agent, opts) end)
+
+      spawn(fn ->
+        Process.put(:"$initial_call", {Stampede.Probe, :database, 0})
+        database_init(agent, opts)
+      end)
     end
   end
 
@@ -521,12 +752,16 @@ defmodule Stampede.Probe.Agent do
         # The first reading is only a baseline, so it's taken right away.
         send(self(), :sample)
 
+        statements = database_statements(conn)
+
         database_loop(%{
           agent: agent,
           monitor: monitor,
           conn: conn,
           last: nil,
-          settings: database_settings(conn)
+          settings: database_settings(conn),
+          statements_start: statements,
+          statements_last: statements
         })
 
       _error ->
@@ -540,11 +775,77 @@ defmodule Stampede.Probe.Agent do
         Process.send_after(self(), :sample, @interval)
         state |> database_sample() |> database_loop()
 
+      {:statements, why, index} ->
+        state |> statements_since(why, index) |> database_loop()
+
       {:DOWN, ^monitor, :process, _pid, _reason} ->
         Process.exit(conn, :shutdown)
 
       {:EXIT, ^conn, _reason} ->
         :ok
+    end
+  end
+
+  # Postgres's own count, time and rows of each statement run on the app's
+  # database, from pg_stat_statements, when it's there. Postgres 13 renamed
+  # the time.
+  @statements """
+  select query, calls, total_exec_time, rows from pg_stat_statements
+  where dbid = (select oid from pg_database where datname = current_database())
+  """
+
+  @statements_12 """
+  select query, calls, total_time, rows from pg_stat_statements
+  where dbid = (select oid from pg_database where datname = current_database())
+  """
+
+  defp database_statements(conn) do
+    with {:error, _} <- database_query(conn, @statements, [], 5_000),
+         {:error, _} <- database_query(conn, @statements_12, [], 5_000) do
+      nil
+    else
+      {:ok, %{rows: rows}} ->
+        Enum.reduce(rows, %{}, fn [query, calls, time, count], acc ->
+          text = if is_binary(query), do: Queries.normalize(query), else: "?"
+
+          Map.update(acc, text, {calls, time, count}, fn {c, t, r} ->
+            {c + calls, t + time, r + count}
+          end)
+        end)
+    end
+  end
+
+  # What Postgres counted since the last step for a mark, or since the run
+  # started when it's over.
+  defp statements_since(%{statements_start: nil} = state, why, index) do
+    reply(state, why, index, [])
+    state
+  end
+
+  defp statements_since(state, why, index) do
+    case database_statements(state.conn) do
+      nil ->
+        reply(state, why, index, [])
+        state
+
+      now ->
+        since = if why == :mark, do: state.statements_last, else: state.statements_start
+        reply(state, why, index, statements_delta(now, since))
+        %{state | statements_last: now}
+    end
+  end
+
+  defp reply(state, :mark, index, statements),
+    do: send(state.agent, {:statements, index, statements})
+
+  defp reply(state, :stop, _index, statements),
+    do: send(state.agent, {:statements, :run, statements})
+
+  defp statements_delta(now, before) do
+    for {query, {calls, time, rows}} <- now,
+        {calls0, time0, rows0} = Map.get(before, query, {0, 0.0, 0}),
+        calls > calls0 do
+      %{query: query, calls: calls - calls0, time: time - time0, rows: rows - rows0}
     end
   end
 
@@ -576,8 +877,8 @@ defmodule Stampede.Probe.Agent do
     end
   end
 
-  defp database_query(conn, sql, params \\ []) do
-    apply(Postgrex, :query, [conn, sql, params, [timeout: 900]])
+  defp database_query(conn, sql, params \\ [], timeout \\ 900) do
+    apply(Postgrex, :query, [conn, sql, params, [timeout: timeout]])
   catch
     :exit, _reason -> {:error, :timeout}
   end

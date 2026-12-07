@@ -2,6 +2,69 @@
 
 ## Unreleased
 
+  * A CI gate. Stampede's GitHub Action (`uses: mandar1045/stampede@v1.5.0`)
+    load tests a pull request and the branch it goes into, in the same job,
+    comments with what changed, as one comment each push updates, and fails
+    when something got slower. `mix stampede.gen.ci` writes the workflow, as
+    does `mix igniter.install stampede --ci`
+  * `--repeat N` and `repeat:` run a scenario N times after a warm-up, and
+    report the median of each number, with each timing's range as `:spread`
+  * `--baseline file` and `baseline:` check a run against an earlier one:
+    every timing's p95 may get `--max-regression` percent slower, 20 by
+    default, and thresholds can be relative to it, such as
+    `{"channel.join", p95: "+10%"}`. A timing only fails when every repeated
+    run was over its limit, and is marked "maybe" when only some were.
+    `mix stampede.compare` does the same with repeated runs
+  * Recording a crowd. `mix stampede.crowd` watches an app's real users
+    through distribution, for a while, and builds a model of them: where
+    they start, which step follows which and how often, the pauses before
+    each, session lengths and arrivals per minute. Steps are kept by name,
+    such as `GET /posts/:id` or a LiveView event, never with values, and
+    sessions by a salted hash that never leaves the app. `mix
+    stampede.gen.crowd` writes a scenario that walks the model with
+    `Stampede.Crowd.walk/3`, at the recorded rate times `--scale`. See the
+    "Recording a crowd" guide
+  * Chaos. A run with `chaos:` actions, and `--chaos` or `chaos: true`,
+    breaks the app on purpose while it's under load: kills a registered
+    process, some processes of a kind, or a node, suspends a process, splits
+    two of the app's nodes for a while, or runs a shell command. For each, it
+    says what the users saw until the next one: connections dropped, errors
+    by kind, rejoin times, messages lost and missed, and how long until the
+    app was back to how it was. Actions are marked on every chart. A
+    scenario's actions are never taken without `--chaos`. See the "Breaking
+    things on purpose" guide
+  * The probe connects to the app's nodes as a hidden node, so the load test
+    isn't part of the app's cluster
+  * The probe works on a node where telemetry is loaded but not started
+  * Where the time went, inside your app. With `--probe`, every second, the
+    share of the app's scheduler time spent running code, garbage collecting,
+    in ports and spinning, and every 5 seconds, which kinds of process did
+    the work, by reductions, such as `MyAppWeb.RoomChannel.join/3`. In the
+    summary, the dashboard, the HTML report and the JSON
+  * Profiles. `profile: true` or `--profile` samples the busiest processes'
+    stacks for 5 seconds halfway through a run, or at the times given with
+    `profile: [at: ...]` or `--profile-at`. A `--find-limit` run with a probe
+    profiles the end of every step, and judges the step without those
+    seconds. The summary names the functions the work went to, and for
+    Erlang's, Elixir's and dependencies' functions, which of the app's own
+    called them, and on which line. The HTML report adds a flame graph, and,
+    for `--find-limit`, each function's share at every step
+  * Queries by their SQL. Every Ecto query is timed by its SQL, without its
+    parameters, with how many times it ran per request, which of the app's
+    functions ran it, and with `pg_stat_statements`, Postgres's own mean time
+    and rows per call. For `--find-limit`, also step by step
+  * A `--find-limit` verdict names what stood out at the step that failed:
+    one process doing most of the work, the function the busiest processes
+    were in, a query that ran five times or more per request, the query that
+    slowed down the most, and the longest message queue
+  * `mix stampede.compare` shows how the busiest functions' shares and the
+    queries' p95 changed between two runs that probed the app
+  * The probe works against an app that has another version of Stampede as a
+    dependency, loading its own code for the run and putting the app's back
+  * Faster metrics under load. Each count is kept per scheduler, as thousands
+    of processes adding to the same one at once waited on each other, which
+    took about 5µs an update on 12 cores, and now takes about 50ns. This was
+    much of the CPU that tracking messages cost
   * Checking every message arrived. A `Stampede.Channels.push/5` or
     `cast/5` with `track: true` carries a marker, and every VU that gets it
     checks that each sender's messages reach it once and in order. Runs
@@ -12,6 +75,23 @@
     message arrived" guide
   * `channel.rejoin`: when a VU's connection drops, the time until it joins
     the same topic again
+  * The same check for LiveView and raw WebSockets. `Stampede.LiveView`'s
+    `click/4`, `change/4` and `submit/4` take `track:`, and events the
+    LiveView passes on with `push_event/3` are checked. `Stampede.WebSocket`
+    sends maps as JSON, `send/3` takes `track:`, and a marker anywhere in a
+    text frame is found. Both take a stream name, such as `track: "room:1"`,
+    for VUs that send to more than one room. `ws.reconnect` times a raw
+    WebSocket VU's way back after a drop
+  * Tracking messages takes less memory. A socket that tracks messages
+    makes a new copy of what it heard with each one, and the old copies
+    piled up in its heap: 79 KB a socket that hears 100 senders, against 22
+    KB for one that tracks nothing. Such sockets now collect all of their
+    garbage each time, and hold 29 KB. With 2,000 VUs hearing 35,000
+    messages a second, the load test took 155 MB less, for the same CPU.
+    Sockets that track nothing are as before
+  * `Stampede.LiveView.connect/2` and `Stampede.WebSocket.connect/2` take
+    `:keep`, like `Stampede.Channels.connect/2`, so a VU that hears far more
+    than it reads only holds on to what it waits for
   * `Stampede.Channels.cast/5` takes options
   * Compiling Stampede in an app without Kino no longer warns about the
     Livebook smart cell on Elixir 1.20

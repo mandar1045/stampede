@@ -128,6 +128,68 @@ again 5 seconds later:
     back while others in their room weren't yet.
   * None were lost: everyone who stayed connected got everything.
 
+## LiveView
+
+LiveView events take `track:` too. The marker goes into the event's value,
+and the LiveView passes it on to the others, who send it to their clients
+with `push_event/3`. Every VU checks the events it gets that way:
+
+```elixir
+defmodule MyAppWeb.RoomLive do
+  use MyAppWeb, :live_view
+
+  @impl true
+  def mount(%{"room" => room}, _session, socket) do
+    if connected?(socket), do: Phoenix.PubSub.subscribe(MyApp.PubSub, "room:" <> room)
+    {:ok, assign(socket, room: room)}
+  end
+
+  @impl true
+  def render(assigns), do: ~H"<p>Room {@room}</p>"
+
+  @impl true
+  def handle_event("say", params, socket) do
+    message = %{body: params["body"], _stampede: params["_stampede"]}
+    Phoenix.PubSub.broadcast(MyApp.PubSub, "room:" <> socket.assigns.room, {:said, message})
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_info({:said, message}, socket) do
+    {:noreply, push_event(socket, "said", message)}
+  end
+end
+```
+
+In the scenario, `track: true` sends one stream per VU. Name the stream
+when a VU sends to more than one room, so each counts on its own:
+
+```elixir
+{:ok, view} = Stampede.LiveView.connect("http://localhost:4000/rooms/#{room}")
+{:ok, _reply} = Stampede.LiveView.click(view, "say", %{"body" => "hello"}, track: true)
+```
+
+`submit/4` and `change/4` take it as well. A form carries the marker as
+`_stampede[]` fields, so the LiveView gets it as a list of strings, which
+counts the same.
+
+## Raw WebSockets
+
+For a server that isn't Phoenix Channels, `Stampede.WebSocket.send/3` sends
+a map as JSON, and with `track:` it adds the marker:
+
+```elixir
+:ok = Stampede.WebSocket.send(ws, %{type: "say", body: "hello"}, track: "room:#{room}")
+```
+
+The server can put the marker anywhere in the JSON it sends on, such as
+inside an envelope of its own, `{"type": "said", "data": {..., "_stampede":
+[...]}}`. Receivers find it in any text frame, with nothing to set.
+
+When a connection drops, the VU's next one knows what was heard before, so
+what was sent meanwhile counts as missed, and the time it took to connect
+again is recorded as `ws.reconnect`.
+
 ## What each number means
 
   * `delivery.received`: tracked messages that arrived.
@@ -140,7 +202,8 @@ again 5 seconds later:
   * `delivery.missed`: messages sent while the VU's connection was down, or
     its channel was closed by the server, counted once it's back.
   * `channel.rejoin`: for each dropped connection, the time until the VU
-    joined the same topic again.
+    joined the same topic again. `ws.reconnect` is the same for raw
+    WebSockets: the time until the VU's next connection opened.
   * `delivery.duplicates`: messages that arrived more than once.
   * `delivery.reordered`: messages that arrived after a later one from the
     same sender. They no longer count as lost or missed.
@@ -154,3 +217,6 @@ again 5 seconds later:
   * A tracked push the channel doesn't broadcast, such as one it refuses,
     looks lost to everyone else. Track only events the server always
     broadcasts.
+  * A LiveView that joins again, after a dropped connection or a
+    navigation, is a new LiveView, so what it missed while it was away
+    isn't counted.

@@ -1,40 +1,20 @@
 # Load tests in CI
 
-`mix stampede.run` exits with status 1 when a threshold fails, so a load test
-can fail a build like any other test. Two more things make it useful in CI:
-keeping the HTML report of every run, and comparing each change with the
-branch it goes into.
+A load test in CI answers one question: did this pull request make the app
+slower? Stampede's GitHub Action runs your scenario on the pull request and on
+the branch it goes into, in the same job, compares them, comments on the pull
+request with what changed, and fails the job when something got slower.
 
-## Comparing with the base branch
+## The workflow
 
-Timings depend on the machine, and CI machines vary from one job to the
-next. Comparing a branch with numbers recorded elsewhere would mostly
-measure that. Running both branches one after the other in the same job
-compares them on the same machine.
+`mix stampede.gen.ci` writes it:
 
-A script that starts the app, waits for it, runs the load test and stops the
-app again keeps the workflow short:
-
-```sh
-#!/bin/sh
-# loadtest/ci.sh - runs the load test against a fresh server, writing the
-# results to the file given first, with any other options given to the task.
-set -e
-
-out=$1
-shift
-
-mix deps.get
-mix ecto.migrate
-mix phx.server > server.log 2>&1 &
-server=$!
-trap 'kill $server' EXIT
-
-until curl -sf -o /dev/null http://localhost:4000/; do sleep 1; done
-mix stampede.run loadtest/checkout.exs --out "$out" "$@"
+```console
+$ mix stampede.gen.ci loadtest/home.exs
 ```
 
-Then, in `.github/workflows/load.yml`:
+Or, with Igniter, along with Stampede itself: `mix igniter.install stampede --ci`.
+This is `.github/workflows/load.yml` for an app with Ecto and Postgres:
 
 ```yaml
 name: Load test
@@ -46,7 +26,7 @@ jobs:
   load:
     runs-on: ubuntu-24.04
 
-    # To comment on the pull request with the comparison.
+    # To comment on the pull request with what changed.
     permissions:
       contents: read
       pull-requests: write
@@ -64,70 +44,131 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          # Both branches are load tested, one after the other.
           fetch-depth: 0
 
       - uses: erlef/setup-beam@v1
         with:
-          elixir-version: "1.19"
-          otp-version: "28"
+          elixir-version: "1.20"
+          otp-version: "29"
 
-      - run: mix deps.get && mix ecto.create
-
-      # A threshold that already fails on the base branch should not stop
-      # the comparison.
-      - name: Load test the base branch
-        run: |
-          git checkout ${{ github.event.pull_request.base.sha }}
-          sh loadtest/ci.sh base.json || true
-
-      - name: Load test this branch
-        run: |
-          git checkout ${{ github.event.pull_request.head.sha }}
-          sh loadtest/ci.sh head.json --html report.html
-
-      - name: Compare with the base branch
-        if: hashFiles('base.json') != ''
-        run: mix stampede.compare base.json head.json --max-regression 20 --format markdown > comparison.md
-
-      - name: Comment on the pull request
-        if: always() && hashFiles('comparison.md') != ''
-        run: gh pr comment ${{ github.event.pull_request.number }} --body-file comparison.md
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: mandar1045/stampede@v1.5.0
         with:
-          name: load-test-report
-          path: report.html
+          scenario: loadtest/home.exs
+          setup: mix ecto.create && mix ecto.migrate
+          start: mix phx.server
 ```
 
-The job fails when a threshold fails on the branch, or when a p50, p95 or
-p99 got more than 20% slower than on the base branch. Either way, the
-comparison shows up as a comment on the pull request, with the slower
-percentiles in bold, and the report is kept with the run, to see where the
-time went. Pull requests from forks get a read-only token, so there the
-comment step fails and the comparison is only in the job's log.
+For each branch, the action checks it out, runs `setup`, starts the app with
+`start` in the background, waits until `ready-url` answers, runs the scenario
+with `--repeat`, and stops the app. The base branch's results become the
+baseline of the pull request's. Its inputs:
+
+| Input | What it is | Default |
+|---|---|---|
+| `scenario` | The scenario file | required |
+| `start` | The command that starts the app | required |
+| `ready-url` | A URL that answers once the app is up | `http://localhost:4000/` |
+| `setup` | A command run on each branch before the app starts | none |
+| `repeat` | How many times to run each branch after a warm-up | `3` |
+| `max-regression` | How many percent slower a timing's p95 may get | `20` |
+| `args` | Other options for `mix stampede.run`, such as `--duration 1m` | none |
+| `comment` | Whether to comment on the pull request | `true` |
+
+Both branches run in the same job, on the same machine, as CI machines vary
+from one job to the next, and numbers from another job would mostly measure
+that.
+
+## What it comments
+
+One comment, updated by every push. Here, a pull request that added a 20ms
+sleep to every request:
+
+```
+## Load test
+
+### Demo.Load.Home
+
+| metric | stat | base | head | change |
+|---|---|---:|---:|---:|
+| home | p50 | 633µs | 23.40ms | **+3596.5% FAIL** |
+| home | p95 | 955µs | 24.84ms | **+2502.1% FAIL** |
+| home | p99 | 1.24ms | 25.35ms | **+1944.4% FAIL** |
+| http.request | p50 | 633µs | 2.27ms | **+258.2% FAIL** |
+| http.request | p95 | 936µs | 3.34ms | **+256.8% FAIL** |
+| http.request | p99 | 1.23ms | 3.99ms | **+225.1% FAIL** |
+| iteration | p50 | 633µs | 23.40ms | **+3596.5% FAIL** |
+| iteration | p95 | 955µs | 24.84ms | **+2502.1% FAIL** |
+| iteration | p99 | 1.24ms | 25.35ms | **+1944.4% FAIL** |
+
+9 percentiles got more than 20.0% slower
+```
+
+When both branches ran with `--probe`, it also shows how the busiest
+functions' share of the work and the queries' p95 changed, to point at the
+code. The HTML report and the JSON of both branches are kept with the run.
+Pull requests from forks get a read-only token, so there the comment step
+fails, and the comparison is only in the job's log.
+
+## Telling a change from noise
+
+Timings move from run to run with no change to the code. Two things keep
+that from failing builds:
+
+  * `--repeat 3` runs the scenario three times after a warm-up run, and
+    reports the median of each number, along with its range over the runs.
+  * A timing only counts as slower when every run was over the limit. When
+    only some were, it's marked "maybe", and the build doesn't fail.
+
+The job's log has the checks against the base branch:
+
+```
+  baseline (stampede-base.json)
+    FAIL   home p95 24.84ms, 24.59ms to 25.09ms over the runs, baseline 955µs, at most +20% (1.15ms), slower in every run
+```
+
+By default, every timing's p95 may get 20% slower, `max-regression`. Set a
+limit of your own for a timing with a threshold relative to the base branch:
+
+```elixir
+thresholds: [{"channel.join", p95: "+10%"}, {"http.request", p95: 250}]
+```
+
+`{"channel.join", p95: "+10%"}` fails when every run's p95 was more than 10%
+over the base branch's, and `{"http.request", p95: 250}` when the median p95
+was over 250ms, whatever the base branch did. The app's own timings, the
+`server.*` metrics, are only checked by thresholds, as they include work the
+pull request may have moved there on purpose.
+
+## By hand
+
+The action runs `mix stampede.run` with options you can use anywhere:
+
+```console
+$ mix stampede.run loadtest/home.exs --repeat 3 --out main.json
+$ git checkout my-branch
+$ mix stampede.run loadtest/home.exs --repeat 3 --baseline main.json --max-regression 20
+```
+
+It exits with status 1 when a threshold fails, or a timing got slower than the
+baseline in every run. `mix stampede.compare main.json branch.json` prints the
+comparison on its own, as text or with `--format markdown`.
 
 ## Keeping the numbers steady
 
-  * Run for a minute or more. Short runs are mostly the first requests,
-    which are slower while the server warms up.
+  * Run for 30 seconds or more. Short runs are mostly the first requests,
+    which are slower while the server warms up, which the warm-up run helps
+    with too.
   * Keep the load modest. The app and the load test share the CI machine,
     so a load test that takes all of its CPU slows down the app it measures.
-  * Leave room in `--max-regression`. Even on one machine, timings move a
-    few percent from one run to the next with no change to the code. 20% is
-    a forgiving place to start; tighten it once you know how much your runs
-    vary.
-  * The script runs the app in the `dev` environment, which is slower than
-    `prod` but slower on both branches alike. Run it with `MIX_ENV=prod`
-    when your CI can build a release-like environment, to get numbers
-    closer to production.
+  * `mix phx.server` runs the app in the `dev` environment, which is slower
+    than `prod`, but slower on both branches alike. Start it with
+    `MIX_ENV=prod` when your CI can, to get numbers closer to production.
 
 ## With ExUnit
 
 Load tests written with `Stampede.ExUnit` fail the build the same way. Run
-them with `mix test --only load` while the script's server is up. The server
+them with `mix test --only load` while the app is up. The server
 still runs on its own, so the load tests measure the app rather than the
 test sandbox, and the test environment needs its database, as for your other
 tests. `mix stampede.compare` reads the files that `mix stampede.run --out`

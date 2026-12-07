@@ -120,6 +120,10 @@ defmodule Stampede.ReporterTest do
              "passed?" => false,
              "limit" => nil,
              "server" => nil,
+             "chaos" => nil,
+             "runs" => 1,
+             "spread" => nil,
+             "baseline" => nil,
              "metrics" => %{
                "status is 200" => %{
                  "type" => "check",
@@ -232,6 +236,277 @@ defmodule Stampede.ReporterTest do
     assert html =~ "<span>Server memory</span><strong>18.10 GB</strong>"
     assert html =~ "1,204 &middot; Phoenix.PubSub"
     assert html =~ ~s(<b>Server processes</b>)
+  end
+
+  # What the probe sees inside an app, as a run's results keep it.
+  defp inside do
+    profile = %{
+      windows: 2,
+      milliseconds: 5_000,
+      processes: 50,
+      samples: 1_234,
+      idle: 10,
+      functions: [
+        %{
+          function: "Enum.reduce_range/5",
+          self: 0.61,
+          total: 0.61,
+          line: "lib/enum.ex:4656",
+          caller: "MyApp.Hot.crunch/1",
+          caller_line: "lib/my_app/hot.ex:12"
+        },
+        %{
+          function: "MyApp.Feed.render/1",
+          self: 0.2,
+          total: 0.25,
+          line: "lib/my_app/feed.ex:3",
+          caller: nil,
+          caller_line: nil
+        },
+        %{
+          function: "MyApp.Tiny.f/0",
+          self: 0.001,
+          total: 0.001,
+          line: nil,
+          caller: nil,
+          caller_line: nil
+        }
+      ],
+      kinds: [%{kind: "MyAppWeb.RoomChannel.join/3", share: 0.9}],
+      stacks: [
+        %{
+          frames: ["MyAppWeb.RoomChannel.join/3", "MyApp.Hot.crunch/1", "Enum.reduce_range/5"],
+          count: 61
+        },
+        %{frames: ["MyAppWeb.RoomChannel.join/3", "MyApp.Feed.render/1"], count: 20},
+        %{frames: ["Phoenix.PubSub", "<script>"], count: 19}
+      ],
+      platform: ["Enum.reduce_range/5"]
+    }
+
+    %{
+      schedulers: %{code: 0.62, gc: 0.03, other: 0.2, sleep: 0.15, ports: 0.001},
+      work: %{
+        reductions: 1_000,
+        kinds: [
+          %{kind: "MyAppWeb.RoomChannel.join/3", share: 0.94, processes: 2_000},
+          %{kind: "MyApp.Tally", share: 0.04, processes: 1}
+        ],
+        unseen: 0.02,
+        rest: 0.0,
+        estimated?: false
+      },
+      profile: profile,
+      queries: [
+        %{
+          query: "select m0.\"id\" from \"messages\" as m0 where (m0.\"room\" = $1)",
+          count: 12_000,
+          rate: 200.0,
+          mean: 1.5,
+          p50: 1.2,
+          p95: 4.0,
+          max: 30.0,
+          postgres: %{calls: 12_000, mean: 0.8, rows: 50.0}
+        }
+      ]
+    }
+  end
+
+  test "shows what the schedulers did, which processes did the work, and where" do
+    server =
+      Map.merge(
+        %{
+          busy: 0.42,
+          memory: 1_000_000_000,
+          processes: 2_100,
+          run_queue: 3,
+          nodes: ["app@h"],
+          queues: []
+        },
+        inside()
+      )
+
+    result = %Result{
+      scenario: Lobby,
+      duration: 2_000,
+      timeline: [
+        %{
+          at: 1_000,
+          vus: 1,
+          busy: 0.1,
+          metrics: %{},
+          server: Map.take(server, [:busy, :schedulers]),
+          profiled?: true
+        },
+        %{at: 2_000, vus: 1, busy: 0.1, metrics: %{}}
+      ],
+      server: server
+    }
+
+    summary = Reporter.format(result)
+
+    assert summary =~
+             "    scheduler time: 62% running code, 3% garbage collecting, " <>
+               "20% other, mostly spinning while waiting for work, 15% sleeping\n"
+
+    assert summary =~
+             "    work by kind of process: 94% MyAppWeb.RoomChannel.join/3 (2,000 processes), " <>
+               "4% MyApp.Tally (1 process)\n"
+
+    assert summary =~
+             "where the busiest processes were, from 2 profiles, 1,234 samples of up to 50 processes:\n"
+
+    assert summary =~
+             "       61%  Enum.reduce_range/5, called from MyApp.Hot.crunch/1 (lib/my_app/hot.ex:12)\n"
+
+    assert summary =~ "       20%  MyApp.Feed.render/1 (lib/my_app/feed.ex:3)\n"
+    refute summary =~ "MyApp.Tiny"
+
+    assert summary =~
+             "queries that took the most time:\n         4.00ms p95     12,000x  select m0."
+
+    html = Reporter.to_html(result)
+    assert html =~ "<h3>Work by kind of process</h3>"
+    assert html =~ "<td>MyAppWeb.RoomChannel.join/3</td><td>2,000</td><td>94%</td>"
+    assert html =~ "Scheduler time: 62% running code"
+    assert html =~ "<b>Server scheduler time, %</b>"
+    assert html =~ "<h3>Where the busiest processes were</h3>"
+
+    assert html =~
+             ~s(<td>Enum.reduce_range/5</td><td>61%</td><td>61%</td><td class="wrap">lib/enum.ex:4656</td>)
+
+    assert html =~ "MyApp.Hot.crunch/1 (lib/my_app/hot.ex:12)"
+
+    # The flame graph, with the app's functions told apart from Erlang's and Elixir's.
+    assert html =~ ~s(<figure class="chart wide flame">)
+    assert html =~ ~s(<rect class="fk")
+    assert html =~ ~s(<rect class="fp")
+    assert html =~ ~s(<rect class="fa")
+    assert html =~ "&lt;script&gt;"
+    refute html =~ "<script>\"\n"
+
+    assert html =~ "<h3>Queries</h3>"
+    assert html =~ "<code>select m0.&quot;id&quot; from &quot;messages&quot;"
+    assert html =~ "<td>800µs</td><td>50.00</td>"
+    assert html =~ ~s(<rect class="profiled")
+  end
+
+  test "says which process, function, query and queue stood out at the step that failed" do
+    thresholds = [%{metric: "x", stat: :p95, value: 2_000.0, limit: 1_000, passed?: false}]
+    %{profile: profile} = inside()
+
+    first = %{
+      target: 100,
+      passed?: true,
+      busy: 0.1,
+      thresholds: [%{hd(thresholds) | passed?: true, value: 10.0}],
+      queries: [%{query: "select 1", p95: 2.0}],
+      profile: put_in(profile.functions, [%{hd(profile.functions) | self: 0.1}])
+    }
+
+    failed = %{
+      target: 200,
+      busy: 0.4,
+      server_busy: 0.3,
+      passed?: false,
+      thresholds: thresholds,
+      work: %{kinds: [%{kind: "MyApp.Tally", share: 0.7, processes: 1}]},
+      profile: profile,
+      queries: [%{query: "select 1", p95: 45.0}],
+      queues: [%{length: 12_000, process: "MyApp.Tally", at: 9_000}]
+    }
+
+    limit = %{
+      by: :vus,
+      value: 100,
+      failed: failed,
+      up_to?: false,
+      min: nil,
+      steps: [first, failed]
+    }
+
+    headline = Reporter.limit_headline(limit)
+
+    assert headline =~
+             "One process, MyApp.Tally, did 70% of the app's work, and a process only runs on " <>
+               "one scheduler at a time. The busiest processes spent 61% of their work in " <>
+               "Enum.reduce_range/5, called from MyApp.Hot.crunch/1 (lib/my_app/hot.ex:12). " <>
+               "The query select 1 went from 2.00ms to 45.00ms at p95. MyApp.Tally had 12,000 " <>
+               "messages waiting"
+
+    server = %{busy: 0.3, memory: 1, processes: 1, run_queue: 0, nodes: ["app@h"], queues: []}
+
+    html =
+      Reporter.to_html(%Result{scenario: Lobby, duration: 1_000, limit: limit, server: server})
+
+    assert html =~ "Where the busiest processes were at 200 VUs, the step that failed"
+    assert html =~ "<h3>Functions by step</h3>"
+    assert html =~ ~s(<td>Enum.reduce_range/5</td><td>10%</td><td class="jump">61%</td>)
+  end
+
+  test "from_json/1 reads back what the probe saw inside the app" do
+    server =
+      Map.merge(
+        %{busy: 0.42, memory: 1, processes: 2, run_queue: 3, nodes: ["app@h"], queues: []},
+        inside()
+      )
+
+    step = %{
+      target: 10,
+      passed?: true,
+      thresholds: [],
+      profile: server.profile,
+      work: server.work,
+      queries: server.queries,
+      schedulers: server.schedulers,
+      queues: [%{length: 200, process: "P", at: 1_000}],
+      profiled: 2
+    }
+
+    limit = %{by: :vus, value: 10, failed: nil, up_to?: true, min: nil, steps: [step]}
+
+    result = %Result{
+      scenario: Lobby,
+      duration: 1_000,
+      server: server,
+      limit: limit,
+      timeline: [
+        %{
+          at: 1_000,
+          vus: 1,
+          busy: 0.1,
+          metrics: %{},
+          profiled?: true,
+          server: %{work: Map.put(server.work, :milliseconds, 5_000)}
+        }
+      ]
+    }
+
+    [back] = result |> Reporter.to_json() |> Reporter.from_json()
+    assert back.server == server
+    assert back.limit.steps == [step]
+    assert back.timeline == result.timeline
+    assert Reporter.to_html(back) == Reporter.to_html(result)
+  end
+
+  test "says nothing about inside the app when nothing stood out" do
+    thresholds = [%{metric: "x", stat: :p95, value: 2_000.0, limit: 1_000, passed?: false}]
+
+    step = %{
+      target: 200,
+      busy: 0.4,
+      passed?: false,
+      thresholds: thresholds,
+      work: %{kinds: [%{kind: "MyAppWeb.RoomChannel.join/3", share: 0.9, processes: 500}]},
+      profile: %{functions: [%{function: ":gen_server.loop/7", self: 0.9}]},
+      queries: nil,
+      queues: []
+    }
+
+    limit = %{by: :vus, value: nil, failed: step, up_to?: false, min: nil, steps: [step]}
+
+    assert Reporter.limit_headline(limit) ==
+             "Didn't hold the first step, 200 VUs: x p95 was 2.00s, over 1.00s"
   end
 
   test "says when the server was the one out of CPU at the limit" do

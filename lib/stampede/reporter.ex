@@ -16,16 +16,77 @@ defmodule Stampede.Reporter do
     {checks, metrics} = Enum.split_with(result.metrics, &match?({_name, %{type: :check}}, &1))
 
     IO.iodata_to_binary([
-      "#{inspect(result.scenario)} ran for #{seconds(result.duration)}\n",
+      "#{inspect(result.scenario)} ran for #{seconds(result.duration)}#{runs_note(result)}\n",
       metrics(metrics, checks),
       checks(checks),
       delivery(result.metrics),
+      chaos(result.chaos, result.metrics),
       server(result.server),
       busy(busy_warning(result)),
       limit(result.limit),
       thresholds(result.thresholds),
+      baseline(result.baseline),
       errors(result.errors)
     ])
+  end
+
+  # Shared with the HTML report.
+  @doc false
+  def runs_note(%Result{runs: runs}) when runs > 1,
+    do: ", #{runs} times after a warm-up, with the median of each number"
+
+  def runs_note(_result), do: ""
+
+  defp baseline(nil), do: []
+
+  defp baseline(%{checks: [], file: file}) do
+    ["\n  baseline\n    nothing to compare with", if(file, do: " in #{file}", else: ""), "\n"]
+  end
+
+  defp baseline(%{checks: checks, file: file}) do
+    lines =
+      for check <- checks do
+        status =
+          case check.status do
+            "pass" -> "pass "
+            "slower" -> "FAIL "
+            "maybe_slower" -> "maybe"
+            "no_baseline" -> "new  "
+          end
+
+        ["    ", status, "  ", baseline_check(check), "\n"]
+      end
+
+    ["\n  baseline", if(file, do: " (#{file})", else: ""), "\n" | lines]
+  end
+
+  # Shared with the HTML report.
+  @doc false
+  def baseline_check(%{status: "no_baseline"} = check) do
+    "#{check.metric} #{check.stat} isn't in the baseline"
+  end
+
+  def baseline_check(check) do
+    range =
+      case check.range do
+        [low, high] -> ", #{milliseconds(low)} to #{milliseconds(high)} over the runs"
+        nil -> ""
+      end
+
+    verdict =
+      case check.status do
+        "slower" -> ", slower in every run"
+        "maybe_slower" -> ", over the limit, but not in every run"
+        "pass" -> ""
+      end
+
+    "#{check.metric} #{check.stat} #{milliseconds(check.value)}#{range}, baseline " <>
+      "#{milliseconds(check.base)}, at most +#{decimal_short(check.change)}% " <>
+      "(#{milliseconds(check.limit)})#{verdict}"
+  end
+
+  defp decimal_short(number) do
+    if number == trunc(number), do: Integer.to_string(trunc(number)), else: decimal(number)
   end
 
   @doc """
@@ -59,7 +120,7 @@ defmodule Stampede.Reporter do
 
   # Metrics, Postgres's waits and its settings are keyed by their own names,
   # which stay strings. Everything else is keyed by a field.
-  @named_keys ["metrics", "waits", "database_waits", "settings", "database_settings"]
+  @named_keys ["metrics", "waits", "database_waits", "settings", "database_settings", "spread"]
   @atom_values ["type", "stat", "by"]
 
   defp result_from_json(%{} = map) do
@@ -163,7 +224,7 @@ defmodule Stampede.Reporter do
     count = fn name -> get_in(metrics, ["delivery." <> name, :count]) || 0 end
 
     rejoin =
-      case metrics["channel.rejoin"] do
+      case metrics["channel.rejoin"] || metrics["ws.reconnect"] do
         nil -> ""
         rejoin -> ", rejoined in #{milliseconds(rejoin.p95)} at p95"
       end
@@ -178,6 +239,89 @@ defmodule Stampede.Reporter do
 
   defp delivery(_metrics), do: []
 
+  defp chaos(nil, _metrics), do: []
+  defp chaos([], _metrics), do: []
+
+  defp chaos(actions, metrics) do
+    lines =
+      for action <- actions do
+        [
+          "    ",
+          String.pad_leading(seconds(action.at), 7),
+          "  ",
+          action.action,
+          if(action.ok?, do: ": ", else: ", which failed: "),
+          action.detail,
+          "\n             ",
+          chaos_effects(action, metrics),
+          "\n"
+        ]
+      end
+
+    ["\n  chaos\n" | lines]
+  end
+
+  # Shared with the HTML report.
+  @doc false
+  def chaos_effects(action, metrics) do
+    rejoin =
+      case action.rejoin do
+        %{p95: p95, max: max} ->
+          ["rejoined in #{milliseconds(p95)} at p95 (max #{milliseconds(max)})"]
+
+        nil ->
+          []
+      end
+
+    delivery =
+      if Map.has_key?(metrics, "delivery.received"),
+        do: ["#{integer(action.lost)} lost, #{integer(action.missed)} missed while away"],
+        else: []
+
+    errors =
+      case action.errors do
+        0 ->
+          ["no errors"]
+
+        errors ->
+          kinds =
+            Enum.map_join(action.error_kinds, ", ", fn error ->
+              message = String.trim(error.message)
+
+              message =
+                if String.length(message) > 90,
+                  do: String.slice(message, 0, 90) <> "...",
+                  else: message
+
+              "#{error.count}x #{message}"
+            end)
+
+          ["#{integer(errors)} errors" <> if(kinds != "", do: " (#{kinds})", else: "")]
+      end
+
+    timing =
+      case {action.before, action.after} do
+        {before, later} when is_number(before) and is_number(later) ->
+          ["#{action.metric} p95 #{milliseconds(before)} before, #{milliseconds(later)} after"]
+
+        _missing ->
+          []
+      end
+
+    recovered =
+      case action.recovered_in do
+        nil -> ["not back to before within #{seconds(action.seconds * 1_000)}"]
+        ms -> ["back to before in #{seconds(ms)}"]
+      end
+
+    dropped =
+      if action.disconnects > 0,
+        do: ["#{integer(action.disconnects)} connections dropped"],
+        else: []
+
+    Enum.join(dropped ++ rejoin ++ delivery ++ errors ++ timing ++ recovered, ", ")
+  end
+
   defp server(nil), do: []
 
   defp server(server) do
@@ -190,12 +334,133 @@ defmodule Stampede.Reporter do
       "\n  server\n    #{Enum.join(server.nodes, ", ")} at its busiest: schedulers ",
       "#{percent(server.busy)} busy, #{bytes(server.memory)} of memory, ",
       "#{integer(server.processes)} processes, run queue #{integer(server.run_queue)}\n",
+      schedulers(Map.get(server, :schedulers)),
+      work(Map.get(server, :work)),
+      profile(Map.get(server, :profile)),
+      queries(Map.get(server, :queries)),
       database(Map.get(server, :database)),
       pool(Map.get(server, :pool)),
       lost(server),
       if(queues != [], do: ["    longest message queues\n" | queues], else: [])
     ]
   end
+
+  defp schedulers(nil), do: []
+
+  defp schedulers(shares) do
+    ["    scheduler time: ", scheduler_states(shares), "\n"]
+  end
+
+  # Shared with the HTML report.
+  @doc false
+  def scheduler_states(shares) do
+    [
+      {:code, "running code"},
+      {:gc, "garbage collecting"},
+      {:ports, "in ports"},
+      {:io, "checking I/O"},
+      {:spinning, "spinning"},
+      {:other, "other, mostly spinning while waiting for work"},
+      {:sleep, "sleeping"}
+    ]
+    |> Enum.flat_map(fn {state, words} ->
+      case shares[state] do
+        share when is_number(share) and share >= 0.005 -> ["#{percent(share)} #{words}"]
+        _small -> []
+      end
+    end)
+    |> Enum.join(", ")
+  end
+
+  defp work(%{kinds: [_ | _] = kinds} = work) do
+    shown =
+      for %{kind: kind, share: share, processes: processes} <- Enum.take(kinds, 3),
+          share >= 0.01 do
+        "#{percent(share)} #{kind} (#{processes(processes)})"
+      end
+
+    if shown == [],
+      do: [],
+      else: [
+        "    work by kind of process#{if work.estimated?, do: ", from a sample", else: ""}: ",
+        Enum.join(shown, ", "),
+        "\n"
+      ]
+  end
+
+  defp work(_none), do: []
+
+  defp processes(1), do: "1 process"
+  defp processes(count), do: "#{integer(count)} processes"
+
+  defp profile(%{functions: [_ | _] = functions} = profile) do
+    lines =
+      for function <- Enum.take(functions, 3), function.self >= 0.01 do
+        [
+          "      ",
+          String.pad_leading(percent(function.self), 4),
+          "  ",
+          function_name(function),
+          "\n"
+        ]
+      end
+
+    [
+      "    where the busiest processes were, from #{profile_size(profile)}:\n",
+      lines
+    ]
+  end
+
+  defp profile(_none), do: []
+
+  # Shared with the HTML report.
+  @doc false
+  def profile_size(profile) do
+    windows = if profile.windows == 1, do: "1 profile", else: "#{profile.windows} profiles"
+    "#{windows}, #{integer(profile.samples)} samples of up to #{processes(profile.processes)}"
+  end
+
+  # Shared with the HTML report.
+  @doc false
+  def function_name(function) do
+    line = if function[:line], do: " (#{function.line})", else: ""
+
+    case function do
+      %{caller: caller} when is_binary(caller) ->
+        caller_line = if function[:caller_line], do: " (#{function.caller_line})", else: ""
+        "#{function.function}, called from #{caller}#{caller_line}"
+
+      _own ->
+        function.function <> line
+    end
+  end
+
+  defp queries([_ | _] = queries) do
+    lines =
+      for query <- Enum.take(queries, 3) do
+        per =
+          case query[:per_request] do
+            nil -> ""
+            times -> String.pad_leading(per_request(times), 5) <> " per request  "
+          end
+
+        [
+          "      ",
+          String.pad_leading(milliseconds(query.p95), 9),
+          " p95  ",
+          String.pad_leading(integer(query.count), 9),
+          "x  ",
+          per,
+          String.slice(query.query, 0, 90),
+          if(String.length(query.query) > 90, do: "...", else: ""),
+          "\n"
+        ]
+      end
+
+    ["    queries that took the most time:\n", lines]
+  end
+
+  defp queries(_none), do: []
 
   defp database(nil), do: []
 
@@ -321,7 +586,7 @@ defmodule Stampede.Reporter do
           "its own rather than the server's"
 
       %{} = step ->
-        Enum.map_join([headline | diagnosis(step)], ". ", & &1)
+        Enum.map_join([headline | diagnosis(step) ++ inside(step, limit.steps)], ". ", & &1)
 
       nil ->
         headline
@@ -421,6 +686,81 @@ defmodule Stampede.Reporter do
   end
 
   defp database_wait(_step), do: nil
+
+  # One process doing most of the work runs on one scheduler at a time,
+  # however many the app has.
+  @one_process 0.5
+
+  # Running the same query this many times for each request is worth a word.
+  @repeated 5
+
+  # What the probe saw inside the app at the step that failed: a process
+  # that did most of the work, the function the busiest processes were in,
+  # the query that slowed down the most, and the longest queue.
+  defp inside(step, steps) do
+    work =
+      case step[:work] do
+        %{kinds: [%{processes: 1, share: share, kind: kind} | _]} when share >= @one_process ->
+          "One process, #{kind}, did #{percent(share)} of the app's work, and a process only " <>
+            "runs on one scheduler at a time"
+
+        _other ->
+          nil
+      end
+
+    function =
+      case Stampede.Profile.hot_function(step[:profile]) do
+        nil ->
+          nil
+
+        hot ->
+          "The busiest processes spent #{percent(hot.self)} of their work in #{function_name(hot)}"
+      end
+
+    repeated = Enum.find(step[:queries] || [], &(Map.get(&1, :per_request, 0) >= @repeated))
+
+    n_plus_one =
+      if repeated do
+        from = if repeated[:caller], do: ", from #{repeated.caller},", else: ""
+
+        "The query #{short_query(repeated.query)}#{from} ran #{per_request(repeated.per_request)} " <>
+          "times per request, which is often an N+1: a query for each row, where one query " <>
+          "for all of them would do"
+      end
+
+    query =
+      case Stampede.Profile.slowest_growing(steps, step) do
+        nil ->
+          nil
+
+        %{query: same} = growth when repeated != nil and same == repeated.query ->
+          "It went from #{milliseconds(growth.from)} to #{milliseconds(growth.to)} at p95"
+
+        growth ->
+          "The query #{short_query(growth.query)} went from #{milliseconds(growth.from)} to " <>
+            "#{milliseconds(growth.to)} at p95"
+      end
+
+    queue =
+      case step[:queues] do
+        [%{length: length, process: process} | _] ->
+          "#{process} had #{integer(length)} messages waiting"
+
+        _none ->
+          nil
+      end
+
+    Enum.reject([work, function, n_plus_one, query, queue], &is_nil/1)
+  end
+
+  defp short_query(query) do
+    if String.length(query) > 120, do: String.slice(query, 0, 120) <> "...", else: query
+  end
+
+  # Shared with the HTML report.
+  @doc false
+  def per_request(times) when times >= 10, do: integer(round(times))
+  def per_request(times), do: :erlang.float_to_binary(times / 1, decimals: 1)
 
   defp wait_name(wait), do: wait |> String.split(":", parts: 2) |> List.last()
 

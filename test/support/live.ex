@@ -20,6 +20,7 @@ defmodule Stampede.TestRouter do
     live "/other", Stampede.TestOtherLive
     live "/redirecting", Stampede.TestRedirectLive
     live "/upload", Stampede.TestUploadLive
+    live "/chat/:room", Stampede.TestChatLive
     get "/plain", Stampede.TestPageController, :plain
     get "/moved", Stampede.TestPageController, :moved
     get "/loop", Stampede.TestPageController, :loop
@@ -41,6 +42,7 @@ defmodule Stampede.TestRouter do
     get "/fail", Stampede.TestApiController, :fail
     get "/close", Stampede.TestApiController, :close
     get "/echo-socket", Stampede.TestApiController, :echo_socket
+    get "/room-socket", Stampede.TestApiController, :room_socket
     get "/cookies", Stampede.TestApiController, :cookies
     get "/cookies/set", Stampede.TestApiController, :set_cookie
     get "/cookies/forget", Stampede.TestApiController, :forget_cookie
@@ -128,6 +130,73 @@ defmodule Stampede.TestApiController do
     |> WebSockAdapter.upgrade(Stampede.TestEchoSocket, nil, [])
     |> halt()
   end
+
+  def room_socket(conn, params) do
+    drop_every = if params["drop_every"], do: String.to_integer(params["drop_every"])
+    state = %{room: params["room"], drop_every: drop_every}
+
+    conn
+    |> WebSockAdapter.upgrade(Stampede.TestRoomSocket, state, [])
+    |> halt()
+  end
+end
+
+# A chat room over a raw WebSocket. Each JSON message is sent to everyone in
+# the room, inside an envelope of the server's own, so the delivery marker
+# ends up nested. A socket that joined with drop_every skips every n-th
+# tracked message, "twice" sends a message two times, and "drop_me" ends
+# the connection from the server.
+defmodule Stampede.TestRoomSocket do
+  @behaviour WebSock
+
+  @impl true
+  def init(state) do
+    :ok = Phoenix.PubSub.subscribe(Stampede.TestPubSub, "ws_room:" <> state.room)
+    {:ok, state}
+  end
+
+  @impl true
+  def handle_in({"drop_me", [opcode: :text]}, state), do: {:stop, :dropped, 1011, state}
+
+  def handle_in({text, [opcode: :text]}, state) do
+    message = JSON.decode!(text)
+    times = if message["twice"], do: 2, else: 1
+
+    for _ <- 1..times do
+      Phoenix.PubSub.broadcast(
+        Stampede.TestPubSub,
+        "ws_room:" <> state.room,
+        {:room_message, %{"type" => "msg", "data" => message}}
+      )
+    end
+
+    {:ok, state}
+  end
+
+  def handle_in(_frame, state), do: {:ok, state}
+
+  @impl true
+  def handle_info({:room_message, envelope}, state) do
+    seq =
+      case envelope["data"]["_stampede"] do
+        [_sender, seq, _sent_at] -> seq
+        _other -> nil
+      end
+
+    if state.drop_every && seq && rem(seq, state.drop_every) == 0 do
+      {:ok, state}
+    else
+      # Counted on the server, to check the delivery check against.
+      key = "ws_room:" <> state.room
+      :ets.update_counter(:stampede_test_pushes, key, 1, {key, 0})
+      {:push, {:text, JSON.encode!(envelope)}, state}
+    end
+  end
+
+  def handle_info(_message, state), do: {:ok, state}
+
+  @impl true
+  def terminate(_reason, _state), do: :ok
 end
 
 # Echoes every frame, after a welcome, and closes when asked to.
@@ -207,6 +276,56 @@ defmodule Stampede.TestCounterLive do
 
   @impl true
   def handle_info(:inc, socket), do: {:noreply, update(socket, :count, &(&1 + 1))}
+end
+
+# A chat room in a LiveView. What is said goes to everyone in the room with
+# push_event/3, carrying the delivery marker it came with. A LiveView opened
+# with ?drop_every=n skips every n-th tracked message, and "echo" sends a
+# message back in the reply to the event.
+defmodule Stampede.TestChatLive do
+  use Phoenix.LiveView, log: false
+
+  @impl true
+  def mount(%{"room" => room} = params, _session, socket) do
+    if connected?(socket), do: Phoenix.PubSub.subscribe(Stampede.TestPubSub, "lv_room:" <> room)
+    drop_every = if params["drop_every"], do: String.to_integer(params["drop_every"])
+    {:ok, assign(socket, room: room, drop_every: drop_every)}
+  end
+
+  @impl true
+  def render(assigns), do: ~H"<p>room {@room}</p>"
+
+  @impl true
+  def handle_event("say", params, socket) do
+    message = %{"body" => params["body"], "_stampede" => params["_stampede"]}
+
+    Phoenix.PubSub.broadcast(
+      Stampede.TestPubSub,
+      "lv_room:" <> socket.assigns.room,
+      {:said, message}
+    )
+
+    {:noreply, socket}
+  end
+
+  def handle_event("echo", params, socket) do
+    {:noreply, push_event(socket, "said", %{"_stampede" => params["_stampede"]})}
+  end
+
+  @impl true
+  def handle_info({:said, message}, socket) do
+    every = socket.assigns.drop_every
+
+    case Stampede.Delivery.marker(message) do
+      {:ok, _sender, seq, _sent_at} when every != nil and rem(seq, every) == 0 ->
+        {:noreply, socket}
+
+      _marker ->
+        key = "lv_room:" <> socket.assigns.room
+        :ets.update_counter(:stampede_test_pushes, key, 1, {key, 0})
+        {:noreply, push_event(socket, "said", message)}
+    end
+  end
 end
 
 defmodule Stampede.TestOtherLive do

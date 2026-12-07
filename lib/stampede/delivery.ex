@@ -8,6 +8,10 @@ defmodule Stampede.Delivery do
   # socket, `seq` counts that sender's tracked messages on one topic from 1,
   # and `sent_at` is the sender's OS time in microseconds.
   #
+  # Raw WebSockets and LiveViews have no topic a receiver can see, so their
+  # messages are sent on named streams instead, each with an id of its own,
+  # and receivers tell them apart by id alone.
+  #
   # A receiver keeps, for each topic and sender, the highest seq it has seen
   # and the gaps below it, so it can tell lost, late and repeated messages
   # apart:
@@ -28,10 +32,11 @@ defmodule Stampede.Delivery do
   @max_gaps 32
   @max_id 9_007_199_254_740_991
 
-  # What a sending socket knows: its id and the last seq sent on each topic.
+  # What a sending socket knows: its id and the last seq sent on each topic,
+  # and the id and last seq of each stream.
   defmodule Sender do
     @moduledoc false
-    defstruct [:id, seqs: %{}]
+    defstruct [:id, seqs: %{}, streams: %{}]
   end
 
   # One sender as heard on one topic is a tuple, `{min, max, gaps,
@@ -57,12 +62,99 @@ defmodule Stampede.Delivery do
             "got: #{inspect(payload)}"
   end
 
-  # `{:ok, sender, seq, sent_at}` for a payload with a valid marker.
+  # Stamps a message of a named stream. `value` is a map, or a form's fields
+  # already encoded, as LiveView sends them, which get the marker as
+  # `_stampede[]` fields.
+  def stamp_stream(%Sender{} = sender, stream, value) do
+    {id, seq} =
+      case sender.streams do
+        %{^stream => {id, seq}} -> {id, seq + 1}
+        _streams -> {:rand.uniform(@max_id), 1}
+      end
+
+    marker = [id, seq, System.os_time(:microsecond)]
+    {put_marker(value, marker), %{sender | streams: Map.put(sender.streams, stream, {id, seq})}}
+  end
+
+  defp put_marker(value, marker) when is_map(value), do: Map.put(value, @key, marker)
+
+  defp put_marker(value, marker) when is_binary(value) do
+    fields = URI.encode_query(for part <- marker, do: {@key <> "[]", part})
+    if value == "", do: fields, else: value <> "&" <> fields
+  end
+
+  defp put_marker(value, _marker) do
+    raise ArgumentError,
+          "track needs a map payload, to carry the #{inspect(@key)} marker, " <>
+            "got: #{inspect(value)}"
+  end
+
+  # `{:ok, sender, seq, sent_at}` for a payload with a valid marker. A marker
+  # that went through a form comes back as strings.
   def marker(%{@key => [sender, seq, sent_at]})
       when is_integer(sender) and is_integer(seq) and seq > 0 and is_integer(sent_at),
       do: {:ok, sender, seq, sent_at}
 
+  def marker(%{@key => [sender, seq, sent_at]})
+      when is_binary(sender) and is_binary(seq) and is_binary(sent_at) do
+    with {sender, ""} <- Integer.parse(sender),
+         {seq, ""} when seq > 0 <- Integer.parse(seq),
+         {sent_at, ""} <- Integer.parse(sent_at) do
+      {:ok, sender, seq, sent_at}
+    else
+      _other -> :error
+    end
+  end
+
   def marker(_payload), do: :error
+
+  # The markers in a raw text frame, wherever the server put them, as
+  # `{sender, seq, sent_at}`. Frames without one cost a byte search.
+  def scan(text) when is_binary(text) do
+    quoted = ~s("#{@key}")
+
+    for {at, length} <- :binary.matches(text, quoted),
+        rest = binary_part(text, at + length, byte_size(text) - at - length),
+        {:ok, sender, seq, sent_at} <- [parse_marker(rest)],
+        do: {sender, seq, sent_at}
+  end
+
+  # Reads `: [sender, seq, sent_at]`, with any spaces, and numbers that may
+  # be quoted.
+  defp parse_marker(rest) do
+    with ":" <> rest <- skip_spaces(rest),
+         "[" <> rest <- skip_spaces(rest),
+         {sender, "," <> rest} <- parse_number(rest),
+         {seq, "," <> rest} when seq > 0 <- parse_number(rest),
+         {sent_at, "]" <> _rest} <- parse_number(rest) do
+      {:ok, sender, seq, sent_at}
+    else
+      _other -> :error
+    end
+  end
+
+  defp parse_number(text) do
+    {quote?, text} =
+      case skip_spaces(text) do
+        "\"" <> text -> {true, text}
+        text -> {false, text}
+      end
+
+    with {number, rest} <- Integer.parse(text),
+         true <- number >= 0,
+         {:ok, rest} <- close_quote(rest, quote?) do
+      {number, skip_spaces(rest)}
+    else
+      _other -> :error
+    end
+  end
+
+  defp close_quote("\"" <> rest, true), do: {:ok, rest}
+  defp close_quote(_rest, true), do: :error
+  defp close_quote(rest, false), do: {:ok, rest}
+
+  defp skip_spaces(<<c, rest::binary>>) when c in [?\s, ?\t, ?\n, ?\r], do: skip_spaces(rest)
+  defp skip_spaces(text), do: text
 
   # Takes in one tracked message from `sender` with `seq`. Returns the new
   # state of that sender on the topic, or `nil` if it was never heard, and
@@ -138,18 +230,41 @@ defmodule Stampede.Delivery do
     System.convert_time_unit(microseconds, :microsecond, :native)
   end
 
-  ## Handing over to the VU's next socket
+  # A socket that tracks messages makes a new copy of what it heard with
+  # each one, and with OTP's defaults the old copies pile up in its old heap
+  # until it fills: about 79 KB a socket hearing 100 senders, against 29 KB
+  # when every collection is a full one. With 2,000 VUs hearing 35,000
+  # messages a second, that was 155 MB less for the load test, for 0.1
+  # points more of its busy time. So a process switches to full collections
+  # the first time it tracks a message. Sockets that track nothing keep the
+  # defaults.
+  def sweep_fully do
+    if Process.get(__MODULE__) == nil do
+      Process.put(__MODULE__, :swept)
 
-  # A socket whose connection dropped sends what it knew to the VU that owns
-  # it, inside a run. The VU's next socket picks it up when it connects.
-  def hand_over(owner, handover) do
-    send(owner, {__MODULE__, :handover, handover})
+      try do
+        :erlang.process_flag(:fullsweep_after, 0)
+      rescue
+        ArgumentError -> :ok
+      end
+    end
+
     :ok
   end
 
-  def take_handover do
+  ## Handing over to the VU's next socket
+
+  # A socket whose connection dropped sends what it knew to the VU that owns
+  # it, inside a run. The VU's next socket of the same kind (`:channels` or
+  # `:ws`) picks it up when it connects.
+  def hand_over(owner, kind, handover) do
+    send(owner, {__MODULE__, :handover, kind, handover})
+    :ok
+  end
+
+  def take_handover(kind) do
     receive do
-      {__MODULE__, :handover, handover} -> handover
+      {__MODULE__, :handover, ^kind, handover} -> handover
     after
       0 -> nil
     end

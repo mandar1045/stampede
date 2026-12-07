@@ -168,8 +168,32 @@ my laptop, with Postgres held to a fifth of a CPU so it would be the limit:
     queries. The app's schedulers were only 16% busy, so the database was the limit, not the app.
 ```
 
-The agent costs a little, about 6 points of CPU in the 600,000 run, and its
-code is removed when the test ends. The
+It also tells you where the time went. Every second, it says what the
+schedulers spent their time on, and which kinds of process did the work. With
+`--profile`, and at the end of every `--find-limit` step, it samples the
+busiest processes' stacks for a few seconds, and names the functions their
+work went to, and which line of your code called them. Every Ecto query is
+timed by its SQL, with how many times it ran per request, and Postgres's own
+time for it when `pg_stat_statements` is there. On a fresh Phoenix app with an
+N+1 query in its feed:
+
+```
+    Held 140 VUs. At 160 VUs, http.request p95 was 110.23ms, over 100.00ms. [...] The query
+    SELECT c0."id", c0."body", c0."post_id", c0."inserted_at", c0."updated_at" FROM "comments"
+    AS c0 WHERE (c0."post_id" = $..., from anonymous fn/1 in PostappWeb.FeedController.index/2
+    (lib/postapp_web/controllers/feed_controller.ex:16), ran 20 times per request, which is
+    often an N+1: a query for each row, where one query for all of them would do. It went from
+    871µs to 5.94ms at p95
+```
+
+![The HTML report of the N+1 feed: the functions the busiest processes were in, each with the line of the app's code that called it, and a flame graph with the app, its dependencies, and Erlang and Elixir in their own colors](https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/report-profile-feed.png)
+
+With the comments loaded in one query, it held 220 VUs. The app and both runs
+are in
+[`bench/inside`](https://github.com/mandar1045/stampede/tree/main/bench/inside).
+
+The agent costs a little: on that app, 1.2% of its CPU at the same load, and
+5% more while profiling. Its code is removed when the test ends. The
 [guide](https://stampede.hexdocs.pm/probe.html) covers real deployments.
 
 ## Check every message arrived
@@ -182,6 +206,10 @@ that receive them:
 ```elixir
 :ok = Stampede.Channels.cast(socket, room, "shout", %{body: "hello"}, track: true)
 ```
+
+LiveView events (`Stampede.LiveView.click/4` with `track: true`, checked
+when the LiveView passes them on with `push_event/3`) and raw WebSocket JSON
+(`Stampede.WebSocket.send/3`) work the same way.
 
 Here are 2,000 users in 20 rooms of a fresh Phoenix app on my laptop. I killed
 the app with `kill -9` a minute in and started it again 5 seconds later:
@@ -197,6 +225,37 @@ they were away are counted, so you see what a restart costs your users.
 `{"delivery.lost", count: 0}` as a threshold fails the run if one goes
 missing. The [guide](https://stampede.hexdocs.pm/delivery.html) has the
 whole scenario.
+
+## Break things on purpose
+
+With `--chaos`, Stampede breaks parts of your app while it's under load, and
+says what users saw: kill a process, a channel or a node, suspend a process,
+or split two of your nodes for a while. Here's a chat on two clustered nodes,
+with every message tracked:
+
+```elixir
+chaos: [
+  [at: [second: 20], split: {:"app@127.0.0.1", :"app2@127.0.0.1"}, for: [second: 15]],
+  [at: [second: 50], kill: Postapp.PubSub.PIDPartition0, on: :"app@127.0.0.1"],
+  [at: [second: 80], kill_node: :"app2@127.0.0.1"]
+]
+```
+
+```
+  chaos
+      20.3s  split app@127.0.0.1 from app2@127.0.0.1 for 15s: [...]
+             29,880 lost, 0 missed while away, no errors, [...] back to before in 16.2s
+      50.7s  kill Postapp.PubSub.PIDPartition0 on app@127.0.0.1: [...]
+             rejoined in 694.12ms at p95 (max 708.14ms), 755 lost, 1,094 missed while away, 51 errors [...]
+      80.1s  kill node app2@127.0.0.1: halted app2@127.0.0.1
+             100 connections dropped, rejoined in 421.00ms at p95 (max 421.00ms), 0 lost, 1,357 missed while away, [...]
+```
+
+The split looked fine by every other measure: no errors, every connection up,
+and fast replies. But 29,880 messages never got across. Chaos only runs when
+you pass `--chaos`, and a node is only taken down when you name it. The
+[guide](https://stampede.hexdocs.pm/chaos.html) has every action and what it
+does to your app.
 
 ## Record a session
 
@@ -218,6 +277,23 @@ session for each VU, and passwords and tokens become `"CHANGE_ME"` so they
 don't end up in a file you might commit. The
 [guide](https://stampede.hexdocs.pm/recording.html) shows a full recorded
 scenario.
+
+## Load test with a crowd like yours
+
+Real users don't all take the path a scenario does. `mix stampede.crowd`
+watches your app's users for a while and builds a model of them: where they
+start, which step follows which and how often, how long they pause, and how
+many arrive each minute. It keeps the names of routes, events and topics,
+never the values in them, or anything that says who a user is:
+
+```console
+$ elixir --name loader@127.0.0.1 --cookie secret -S mix stampede.crowd --probe app@127.0.0.1 --for 1h
+$ mix stampede.gen.crowd loadtest/crowd.json --scale 10
+```
+
+The second writes a scenario that walks the model, ten times the crowd, with
+`CHANGE_ME` where a step needs a value the recording didn't keep. The
+[guide](https://stampede.hexdocs.pm/crowd.html) has the rest.
 
 ## Watch it anywhere
 
@@ -441,8 +517,11 @@ test "the lobby holds 200 users" do
 end
 ```
 
-**Regressions.** `mix stampede.compare main.json branch.json --max-regression 10`
-compares two saved runs and fails if a percentile got more than 10% slower.
+**Every pull request.** Stampede's GitHub Action load tests a pull request
+and the branch it goes into, in the same job, comments with what got slower,
+and fails the job when a timing got more than 20% slower in every one of
+three runs. `mix stampede.gen.ci loadtest/home.exs` writes the workflow. The
+[guide](https://stampede.hexdocs.pm/ci.html) has the rest.
 
 **More machines.** One machine runs out of CPU or ports long before a good
 Phoenix server does. Start a node on each extra machine and pass

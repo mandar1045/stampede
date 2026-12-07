@@ -9,7 +9,12 @@ defmodule Mix.Tasks.Stampede.Compare do
       $ mix stampede.compare main.json branch.json --max-regression 10
 
   For every scenario and timing in both files, prints the p50, p95 and p99
-  of each run and how much they changed.
+  of each run and how much they changed. When a file was written with
+  `--repeat`, a percentile only counts as slower when every run was, and is
+  marked "maybe" when only some were. When both runs used `--probe`, it
+  also prints how the share of the app's work in its busiest functions
+  changed, and how its queries' p95 changed, to point at the code that made
+  a run slower.
 
   ## Options
 
@@ -27,9 +32,7 @@ defmodule Mix.Tasks.Stampede.Compare do
 
   use Mix.Task
 
-  alias Stampede.Reporter
-
-  @stats ["p50", "p95", "p99"]
+  alias Stampede.{Compare, Reporter}
 
   @impl true
   def run(args) do
@@ -88,40 +91,96 @@ defmodule Mix.Tasks.Stampede.Compare do
 
   defp compare(base, head, limit, format) do
     rows =
-      for {name, %{"type" => "timing"} = new} <- Enum.sort(head["metrics"]),
-          %{"type" => "timing"} = old <- [base["metrics"][name]],
-          stat <- @stats do
-        change = change(old[stat], new[stat])
-        regressed? = limit != nil and change > limit
-
-        row = [
-          name,
-          stat,
-          Reporter.milliseconds(old[stat]),
-          Reporter.milliseconds(new[stat]),
-          signed(change)
+      for row <- Compare.timings(base, head, fn _metric, _stat -> limit end) do
+        cells = [
+          row.metric,
+          row.stat,
+          Reporter.milliseconds(row.base),
+          Reporter.milliseconds(row.head),
+          signed(row.change)
         ]
 
-        {if(regressed?, do: row ++ ["FAIL"], else: row), regressed?}
+        cells =
+          cond do
+            row.regressed? -> cells ++ ["FAIL"]
+            row.maybe? -> cells ++ ["maybe"]
+            true -> cells
+          end
+
+        {cells, row.regressed?}
       end
 
     header = ["metric", "stat", "base", "head", "change"]
     count = Enum.count(rows, &elem(&1, 1))
 
-    case {rows, format} do
-      {[], :text} ->
-        {["  no timings to compare\n"], 0}
+    timings =
+      case {rows, format} do
+        {[], :text} -> ["  no timings to compare\n"]
+        {[], :markdown} -> ["No timings to compare.\n"]
+        {rows, :text} -> Reporter.table([header | Enum.map(rows, &elem(&1, 0))])
+        {rows, :markdown} -> markdown_table(header, Enum.map(rows, &elem(&1, 0)))
+      end
 
-      {[], :markdown} ->
-        {["No timings to compare.\n"], 0}
+    {[timings, functions(base, head, format), queries(base, head, format)], count}
+  end
 
-      {rows, :text} ->
-        {Reporter.table([header | Enum.map(rows, &elem(&1, 0))]), count}
+  defp functions(base, head, format) do
+    case Compare.functions(base, head) do
+      [] ->
+        []
 
-      {rows, :markdown} ->
-        {markdown_table(header, Enum.map(rows, &elem(&1, 0))), count}
+      rows ->
+        cells =
+          for row <- rows do
+            [row.function, share(row.base), share(row.head), points(row.change)]
+          end
+
+        header = ["function", "base", "head", "change"]
+        title = "Where the busiest processes spent their work"
+        section(title, header, cells, format)
     end
   end
+
+  defp queries(base, head, format) do
+    case Compare.queries(base, head) do
+      [] ->
+        []
+
+      rows ->
+        cells =
+          for row <- rows do
+            [
+              query_text(row.query, format),
+              Reporter.milliseconds(row.base),
+              Reporter.milliseconds(row.head),
+              signed(row.change)
+            ]
+          end
+
+        section("Queries, p95", ["query", "base", "head", "change"], cells, format)
+    end
+  end
+
+  defp section(title, header, rows, :text) do
+    ["\n  #{String.downcase(title)}\n", Reporter.table([header | rows])]
+  end
+
+  defp section(title, header, rows, :markdown) do
+    lines = for row <- rows, do: ["| ", Enum.join(row, " | "), " |\n"]
+    ["\n#### ", title, "\n\n| ", Enum.join(header, " | "), " |\n|---|---:|---:|---:|\n" | lines]
+  end
+
+  defp query_text(query, format) do
+    short = if String.length(query) > 80, do: String.slice(query, 0, 79) <> "…", else: query
+    if format == :markdown, do: "`" <> String.replace(short, ["`", "|"], "'") <> "`", else: short
+  end
+
+  defp share(share), do: :erlang.float_to_binary(share * 100, decimals: 1) <> "%"
+
+  defp points(change) when change >= 0,
+    do: "+" <> :erlang.float_to_binary(change / 1, decimals: 1) <> " pts"
+
+  defp points(change), do: :erlang.float_to_binary(change / 1, decimals: 1) <> " pts"
 
   # A regression is marked in bold in its change column.
   defp markdown_table(header, rows) do
@@ -130,6 +189,7 @@ defmodule Mix.Tasks.Stampede.Compare do
         cells =
           case row do
             [name, stat, old, new, change, "FAIL"] -> [name, stat, old, new, "**#{change} FAIL**"]
+            [name, stat, old, new, change, "maybe"] -> [name, stat, old, new, "#{change} maybe"]
             cells -> cells
           end
 
@@ -138,9 +198,6 @@ defmodule Mix.Tasks.Stampede.Compare do
 
     ["| ", Enum.join(header, " | "), " |\n", "|---|---|---:|---:|---:|\n" | lines]
   end
-
-  defp change(old, _new) when old == 0, do: 0.0
-  defp change(old, new), do: (new - old) / old * 100
 
   defp signed(change) when change >= 0, do: "+" <> percent(change)
   defp signed(change), do: percent(change)
