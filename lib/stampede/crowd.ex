@@ -271,6 +271,8 @@ defmodule Stampede.Crowd do
 
       @impl true
       def run(vu) do
+        # Each visitor is someone new, with a browser of their own.
+        Stampede.HTTP.clear_cookies()
         state = Stampede.Crowd.walk(vu.data, %{}, &step/2)
         if view = state[:view], do: Stampede.LiveView.close(view)
       end
@@ -278,7 +280,7 @@ defmodule Stampede.Crowd do
     #{Enum.map_join(steps, "\n", &step_code/1)}
       # A step that needs a page or a channel the visitor doesn't have yet.
       defp step(_step, state), do: state
-    #{values_code(values)}#{topics_code(topics)}end
+    #{handled_code(steps)}#{values_code(values)}#{topics_code(topics)}end
     """
 
     Code.format_string!(source) |> IO.iodata_to_binary() |> Kernel.<>("\n")
@@ -306,16 +308,23 @@ defmodule Stampede.Crowd do
   defp step_code({name, %{"kind" => "http", "method" => "GET", "route" => route}}) do
     """
       defp step(#{inspect(name)}, state) do
-        {:ok, _response} = Stampede.HTTP.get(@base <> #{path(route)})
+        {:ok, _response} = Stampede.HTTP.get(@base <> #{path(route)}, cookies: true)
         state
       end
     """
   end
 
-  defp step_code({name, %{"kind" => "http", "method" => method}}) do
+  defp step_code({name, %{"kind" => "http", "method" => method} = info}) do
+    function = String.downcase(method)
+
+    call =
+      "Stampede.HTTP.#{function}(@base <> #{path(info["route"] || "/")}, cookies: true, form: %{})"
+
     """
       # #{method} requests send what the recording didn't keep. Fill in what
-      # it sends, or leave it out.
+      # it sends, or leave it out. A form, with the page's CSRF token:
+      #
+      #     {:ok, _response} = #{call}
       defp step(#{inspect(name)}, state), do: state
     """
   end
@@ -324,7 +333,7 @@ defmodule Stampede.Crowd do
     """
       defp step(#{inspect(name)}, state) do
         if view = state[:view], do: Stampede.LiveView.close(view)
-        {:ok, view} = Stampede.LiveView.connect(@base <> #{path(route)})
+        {:ok, view} = Stampede.LiveView.connect(@base <> #{path(route)}, cookies: true)
         Map.put(state, :view, view)
       end
     """
@@ -347,7 +356,7 @@ defmodule Stampede.Crowd do
 
     """
       defp step(#{inspect(name)}, %{view: view} = state) do
-        {:ok, _reply} = Stampede.LiveView.#{kind}(view, #{inspect(event)}#{arguments})
+        {:ok, _reply} = handled(Stampede.LiveView.#{kind}(view, #{inspect(event)}#{arguments}))
         state
       end
     """
@@ -378,6 +387,23 @@ defmodule Stampede.Crowd do
   end
 
   defp step_code({name, _info}), do: "  # #{name} isn't written yet.\n"
+
+  defp handled_code(steps) do
+    if Enum.any?(steps, &match?({_name, %{"kind" => "event"}}, &1)) do
+      """
+
+        # A LiveView that goes to another page after an event, as after saving
+        # a form, did what it should, and the visitor's next step goes on from
+        # there.
+        defp handled({:error, {redirect, _to}}) when redirect in [:live_redirect, :redirect],
+          do: {:ok, nil}
+
+        defp handled(result), do: result
+      """
+    else
+      ""
+    end
+  end
 
   defp values_code([]), do: ""
 

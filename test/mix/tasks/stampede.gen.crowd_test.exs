@@ -44,7 +44,8 @@ defmodule Mix.Tasks.Stampede.Gen.CrowdTest do
     assert source =~ "rate: 10.0"
     assert source =~ "arrive at 10.0 a second, 4x the rate recorded."
     assert source =~ "from 30 sessions recorded over 10\n  # minutes, 10% of all of them."
-    assert source =~ ~s|Stampede.HTTP.get(@base <> "/posts/\#{value("id")}")|
+    assert source =~ ~s|Stampede.HTTP.get(@base <> "/posts/\#{value("id")}", cookies: true)|
+    assert source =~ "Stampede.HTTP.clear_cookies()"
     assert {:ok, _quoted} = Code.string_to_quoted(source)
   end
 
