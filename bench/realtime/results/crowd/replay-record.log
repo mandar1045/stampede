@@ -1,0 +1,20 @@
+Recording 100% of the sessions on rtA@127.0.0.1 for 110s
+  28 steps, 11 sessions, 11 going on
+  146 steps, 29 sessions, 29 going on
+  339 steps, 47 sessions, 47 going on
+  599 steps, 65 sessions, 65 going on
+  913 steps, 83 sessions, 83 going on
+  1249 steps, 101 sessions, 101 going on
+  1378 steps, 108 sessions, 108 going on
+  1378 steps, 108 sessions, 108 going on
+  1378 steps, 108 sessions, 108 going on
+  1378 steps, 108 sessions, 108 going on
+  1378 steps, 108 sessions, 108 going on
+
+108 sessions, 1378 steps, about 0.98 sessions starting a second in all
+  steps per session: 10 at the median, 27 at p90
+  following a step costs the app about 5.2µs of CPU
+  where sessions start:
+    100%  join realtime:*
+
+Wrote the model to results/crowd/replay-model.json

@@ -1,0 +1,69 @@
+   1.0s  vus: 2  iterations: 0  errors: 0  load test busy: 0%
+   2.0s  vus: 3  iterations: 1  errors: 0  load test busy: 0%
+   3.0s  vus: 5  iterations: 1  errors: 0  load test busy: 0%
+   4.0s  vus: 7  iterations: 1  errors: 0  load test busy: 0%
+   5.0s  vus: 8  iterations: 2  errors: 0  load test busy: 0%
+   6.0s  vus: 9  iterations: 2  errors: 0  load test busy: 0%
+   7.0s  vus: 11  iterations: 2  errors: 0  load test busy: 0%
+   8.0s  vus: 13  iterations: 2  errors: 0  load test busy: 0%
+   9.0s  vus: 14  iterations: 3  errors: 0  load test busy: 0%
+  10.0s  vus: 16  iterations: 3  errors: 0  load test busy: 0%
+  11.0s  vus: 16  iterations: 4  errors: 0  load test busy: 0%
+  12.0s  vus: 16  iterations: 6  errors: 0  load test busy: 0%
+  13.0s  vus: 18  iterations: 6  errors: 0  load test busy: 0%
+  14.0s  vus: 20  iterations: 6  errors: 0  load test busy: 0%
+  15.0s  vus: 21  iterations: 7  errors: 0  load test busy: 0%
+  16.0s  vus: 21  iterations: 8  errors: 0  load test busy: 0%
+  17.0s  vus: 23  iterations: 8  errors: 0  load test busy: 0%
+  18.0s  vus: 25  iterations: 8  errors: 0  load test busy: 0%
+  19.0s  vus: 25  iterations: 10  errors: 0  load test busy: 0%
+  20.0s  vus: 27  iterations: 10  errors: 0  load test busy: 0%
+  21.0s  vus: 26  iterations: 12  errors: 0  load test busy: 0%
+  22.0s  vus: 28  iterations: 12  errors: 0  load test busy: 0%
+  23.0s  vus: 29  iterations: 13  errors: 0  load test busy: 0%
+  24.0s  vus: 31  iterations: 13  errors: 0  load test busy: 0%
+  25.0s  vus: 32  iterations: 14  errors: 0  load test busy: 0%
+  26.0s  vus: 31  iterations: 16  errors: 0  load test busy: 0%
+  27.0s  vus: 32  iterations: 17  errors: 0  load test busy: 0%
+  28.0s  vus: 34  iterations: 17  errors: 0  load test busy: 0%
+  29.0s  vus: 36  iterations: 17  errors: 0  load test busy: 0%
+  30.0s  vus: 37  iterations: 18  errors: 0  load test busy: 0%
+  31.0s  vus: 38  iterations: 18  errors: 0  load test busy: 0%
+  32.0s  vus: 40  iterations: 18  errors: 0  load test busy: 0%
+  33.0s  vus: 41  iterations: 19  errors: 0  load test busy: 0%
+  34.1s  vus: 43  iterations: 19  errors: 0  load test busy: 0%
+  35.1s  vus: 42  iterations: 22  errors: 0  load test busy: 0%
+  36.1s  vus: 40  iterations: 25  errors: 0  load test busy: 0%
+  37.1s  vus: 41  iterations: 26  errors: 0  load test busy: 0%
+  38.1s  vus: 43  iterations: 26  errors: 0  load test busy: 0%
+  39.1s  vus: 44  iterations: 27  errors: 0  load test busy: 0%
+  40.1s  vus: 45  iterations: 28  errors: 0  load test busy: 0%
+  41.1s  vus: 45  iterations: 29  errors: 0  load test busy: 0%
+  42.1s  vus: 46  iterations: 30  errors: 0  load test busy: 0%
+  43.1s  vus: 47  iterations: 31  errors: 0  load test busy: 0%
+  44.1s  vus: 48  iterations: 32  errors: 0  load test busy: 0%
+  45.1s  vus: 49  iterations: 33  errors: 0  load test busy: 0%
+  46.1s  vus: 47  iterations: 36  errors: 0  load test busy: 0%
+  47.1s  vus: 47  iterations: 38  errors: 0  load test busy: 0%
+  48.1s  vus: 47  iterations: 40  errors: 0  load test busy: 0%
+  49.1s  vus: 47  iterations: 42  errors: 0  load test busy: 0%
+  50.1s  vus: 47  iterations: 44  errors: 0  load test busy: 0%
+  51.1s  vus: 47  iterations: 45  errors: 0  load test busy: 0%
+  52.1s  vus: 47  iterations: 47  errors: 0  load test busy: 0%
+  53.1s  vus: 47  iterations: 49  errors: 0  load test busy: 0%
+  54.1s  vus: 46  iterations: 52  errors: 0  load test busy: 0%
+  55.1s  vus: 47  iterations: 53  errors: 0  load test busy: 0%
+  56.1s  vus: 47  iterations: 54  errors: 0  load test busy: 0%
+  57.1s  vus: 48  iterations: 55  errors: 0  load test busy: 0%
+  58.1s  vus: 49  iterations: 56  errors: 0  load test busy: 0%
+  59.1s  vus: 50  iterations: 57  errors: 0  load test busy: 0%
+  60.0s  vus: 50  iterations: 58  errors: 0  load test busy: 0%
+
+RealtimeBench.Crowd ran for 60.0s
+
+  metric            count  rate/s     mean      p50      p90      p95      p99      max
+  channel.join        108    1.80   2.23ms   2.10ms   3.46ms   3.83ms   4.23ms   5.94ms
+  channel.messages   6701  111.68
+  iteration            58    0.97   14.88s   10.75s   31.03s   35.70s   42.74s   42.74s
+  ws.connect          108    1.80  34.65ms  33.87ms  44.82ms  48.55ms  55.84ms  60.50ms
+

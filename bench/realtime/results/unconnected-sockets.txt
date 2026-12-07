@@ -1,0 +1,6 @@
+1493 TCP sockets, 1471 not connected, held by:
+  1467  Phoenix.CodeReloader.Server
+  1  :net_kernel
+  1  Mix.Sync.PubSub
+  1  :gen_rpc_server_tcp
+  1  []

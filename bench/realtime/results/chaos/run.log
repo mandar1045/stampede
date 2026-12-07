@@ -1,0 +1,168 @@
+==> stampede
+Compiling 1 file (.ex)
+==> realtime_bench
+Compiling 1 file (.ex)
+   1.0s  vus: 400  iterations: 0  errors: 0  load test busy: 8%
+   2.0s  vus: 400  iterations: 0  errors: 0  load test busy: 7%
+   3.0s  vus: 400  iterations: 0  errors: 0  load test busy: 4%
+   4.1s  vus: 400  iterations: 0  errors: 0  load test busy: 7%
+   5.1s  vus: 400  iterations: 0  errors: 0  load test busy: 7%
+   6.1s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+   7.1s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+   8.1s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+   9.1s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  10.2s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  11.2s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  12.2s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  13.2s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  14.2s  vus: 400  iterations: 0  errors: 0  load test busy: 7%
+  15.3s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  16.3s  vus: 400  iterations: 0  errors: 0  load test busy: 7%
+  17.3s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  18.3s  vus: 400  iterations: 0  errors: 0  load test busy: 5%
+  19.3s  vus: 400  iterations: 0  errors: 0  load test busy: 7%
+  20.3s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  21.4s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  22.4s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  23.4s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  24.4s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  chaos   25.4s  split rtA@127.0.0.1 from rtB@127.0.0.1 for 15s
+  25.4s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  26.5s  vus: 400  iterations: 0  errors: 0  load test busy: 4%
+  27.5s  vus: 400  iterations: 0  errors: 0  load test busy: 4%
+  28.5s  vus: 400  iterations: 0  errors: 0  load test busy: 4%
+  29.5s  vus: 400  iterations: 0  errors: 0  load test busy: 4%
+  30.5s  vus: 400  iterations: 0  errors: 0  load test busy: 4%
+  31.5s  vus: 400  iterations: 0  errors: 0  load test busy: 4%
+  32.6s  vus: 400  iterations: 0  errors: 0  load test busy: 4%
+  33.6s  vus: 400  iterations: 0  errors: 0  load test busy: 4%
+  34.6s  vus: 400  iterations: 0  errors: 0  load test busy: 4%
+  35.6s  vus: 400  iterations: 0  errors: 0  load test busy: 4%
+  36.6s  vus: 400  iterations: 0  errors: 0  load test busy: 4%
+  37.6s  vus: 400  iterations: 0  errors: 0  load test busy: 4%
+  38.7s  vus: 400  iterations: 0  errors: 0  load test busy: 3%
+  39.7s  vus: 400  iterations: 0  errors: 0  load test busy: 4%
+  40.7s  vus: 400  iterations: 0  errors: 0  load test busy: 4%
+  41.7s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  42.7s  vus: 400  iterations: 0  errors: 0  load test busy: 7%
+  43.8s  vus: 400  iterations: 0  errors: 0  load test busy: 5%
+  44.8s  vus: 400  iterations: 0  errors: 0  load test busy: 7%
+  45.8s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  46.8s  vus: 400  iterations: 0  errors: 0  load test busy: 7%
+  47.9s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  48.9s  vus: 400  iterations: 0  errors: 0  load test busy: 5%
+  49.9s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  50.9s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  51.9s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  52.9s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  54.0s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  55.0s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  56.0s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  57.0s  vus: 400  iterations: 0  errors: 0  load test busy: 7%
+  58.1s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  59.1s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  chaos   60.1s  kill 20 RealtimeWeb.RealtimeChannel.join/3 processes on rtA@127.0.0.1, rtB@127.0.0.1
+  60.1s  vus: 400  iterations: 0  errors: 0  load test busy: 7%
+  61.1s  vus: 400  iterations: 0  errors: 0  load test busy: 5%
+  62.1s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  63.2s  vus: 400  iterations: 0  errors: 0  load test busy: 5%
+  64.2s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  65.2s  vus: 400  iterations: 0  errors: 0  load test busy: 7%
+  66.2s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  67.2s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  68.2s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  69.3s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  70.3s  vus: 400  iterations: 0  errors: 0  load test busy: 5%
+  71.3s  vus: 400  iterations: 0  errors: 0  load test busy: 5%
+  72.3s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  73.3s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  74.3s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  75.4s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  76.4s  vus: 400  iterations: 0  errors: 0  load test busy: 7%
+  77.4s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  78.4s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  79.4s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  80.5s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  81.5s  vus: 400  iterations: 0  errors: 0  load test busy: 5%
+  82.5s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  83.5s  vus: 400  iterations: 0  errors: 0  load test busy: 5%
+  84.6s  vus: 400  iterations: 0  errors: 0  load test busy: 6%
+  chaos   85.6s  kill Realtime.PubSub.PIDPartition0 on rtA@127.0.0.1
+  85.6s  vus: 400  iterations: 0  errors: 0  load test busy: 7%
+  86.6s  vus: 400  iterations: 14  errors: 0  load test busy: 6%
+  87.6s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+  88.6s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+  89.7s  vus: 400  iterations: 23  errors: 0  load test busy: 5%
+  90.7s  vus: 400  iterations: 23  errors: 0  load test busy: 7%
+  91.7s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+  92.7s  vus: 400  iterations: 23  errors: 0  load test busy: 7%
+  93.8s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+  94.8s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+  95.8s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+  96.8s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+  97.8s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+  98.9s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+  99.9s  vus: 400  iterations: 23  errors: 0  load test busy: 4%
+ 100.9s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+ 101.9s  vus: 400  iterations: 23  errors: 0  load test busy: 5%
+ 103.0s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+ 104.0s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+ 105.0s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+ 106.0s  vus: 400  iterations: 23  errors: 0  load test busy: 7%
+ 107.0s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+ 108.0s  vus: 400  iterations: 23  errors: 0  load test busy: 7%
+ 109.1s  vus: 400  iterations: 23  errors: 0  load test busy: 5%
+ 110.0s  vus: 400  iterations: 23  errors: 0  load test busy: 5%
+ 111.0s  vus: 400  iterations: 23  errors: 0  load test busy: 7%
+ 112.0s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+ 113.0s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+ 114.0s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+ 115.1s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+ 116.1s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+ 117.1s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+ 118.1s  vus: 400  iterations: 23  errors: 0  load test busy: 7%
+ 119.1s  vus: 400  iterations: 23  errors: 0  load test busy: 6%
+ 120.0s  vus: 0  iterations: 23  errors: 0  load test busy: 6%
+
+RealtimeBench.Chaos ran for 120.0s
+
+  metric                 count   rate/s      mean       p50       p90       p95       p99       max
+  channel.join             478     3.98   29.01ms   24.59ms   50.53ms   50.53ms   52.59ms   53.65ms
+  channel.messages      590611  4921.06
+  channel.rejoin            78     0.65     1.51s     1.51s     2.35s     2.60s     2.76s     2.76s
+  delivery.latency      590611  4921.06    1.92ms    1.79ms    2.95ms    3.40ms    4.68ms   14.92ms
+  delivery.lost          41078   342.27
+  delivery.missed         1503    12.52
+  delivery.received     590611  4921.06
+  iteration                 23     0.19    86.30s    86.06s    86.06s    87.80s    87.80s    87.80s
+  server.channel.event   31606   263.35     564µs     561µs     728µs     804µs    1.30ms    8.52ms
+  server.channel.join      478     3.98   16.43ms   18.59ms   33.87ms   37.43ms   43.06ms   45.72ms
+  server.ecto.query         34     0.28    1.33ms    1.27ms    2.06ms    3.61ms    4.15ms    4.15ms
+  server.ecto.queue         34     0.28     137µs      86µs     153µs     169µs    1.72ms    1.72ms
+  ws.connect               423     3.52  159.37ms  171.16ms  200.86ms  200.86ms  200.86ms  204.92ms
+  ws.disconnects            23     0.19
+
+  delivery
+    590,611 tracked messages received: 41,078 lost, 1,503 missed while disconnected, rejoined in 2.60s at p95, 0 duplicates, 0 out of order
+
+  chaos
+      25.4s  split rtA@127.0.0.1 from rtB@127.0.0.1 for 15s: disconnected from rtB@127.0.0.1 on rtA@127.0.0.1; disconnected from rtA@127.0.0.1 on rtB@127.0.0.1
+             40,130 lost, 0 missed while away, no errors, delivery.latency p95 3.53ms before, 3.33ms after, back to before in 17.3s
+      60.1s  kill 20 RealtimeWeb.RealtimeChannel.join/3 processes on rtA@127.0.0.1, rtB@127.0.0.1: killed 20 of 200 on rtA@127.0.0.1; killed 20 of 200 on rtB@127.0.0.1
+             rejoined in 2.55s at p95 (max 2.76s), 688 lost, 928 missed while away, no errors, delivery.latency p95 3.40ms before, 3.40ms after, back to before in 0.0s
+      85.6s  kill Realtime.PubSub.PIDPartition0 on rtA@127.0.0.1: killed #PID<0.49467.0> on rtA@127.0.0.1
+             23 connections dropped, rejoined in 2.60s at p95 (max 2.60s), 260 lost, 575 missed while away, no errors, delivery.latency p95 3.46ms before, 3.46ms after, back to before in 4.1s
+
+  server
+    rtA@127.0.0.1, rtB@127.0.0.1 at its busiest: schedulers 8% busy, 0.37 GB of memory, 2,660 processes, run queue 9
+    scheduler time: 2% running code, 1% in ports, 29% other, mostly spinning while waiting for work, 68% sleeping
+    work by kind of process: 33% RealtimeWeb.RealtimeChannel.join/3 (400 processes), 30% :cowboy_clear.connection_process/4 (400 processes), 3% :gen_rpc_client.init/1 (12 processes)
+    queries that took the most time:
+         4.15ms p95         18x    0.0 per request  SELECT f0."id", f0."name", f0."enabled", f0."rollout_percentage", f0."bucket_key", f0."ins...
+         2.06ms p95          8x    0.0 per request  SELECT t0."id", t0."name", t0."external_id", t0."jwt_secret", t0."jwt_jwks", t0."postgres_...
+         1.69ms p95          8x    0.0 per request  SELECT e0."id", e0."type", e0."settings", e0."tenant_external_id", e0."inserted_at", e0."u...
+    database at its busiest: 15 commits/s, 0 rows written/s, 522 rows read/s, 17 connections, 0.00 MB of WAL/s
+    postgres settings: shared_buffers 128MB (default), effective_cache_size 128MB, work_mem 4MB (default), random_page_cost 4 (default), max_wal_size 1GB (default), max_connections 100 (default), synchronous_commit on (default)
+    database pool of 10: queries waited up to 476µs for a connection
+
+EXIT 0

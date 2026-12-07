@@ -1,0 +1,2 @@
+no users: 1291 ports, DistributedMetrics.info/0 0.983 ms a call (median of 20), system_info(:dist_ctrl) 0.0 ms
+1,000 users, 500 on rtA: 2001 ports, DistributedMetrics.info/0 4.814 ms a call (median of 20), system_info(:dist_ctrl) 0.0 ms

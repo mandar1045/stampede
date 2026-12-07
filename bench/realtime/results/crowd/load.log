@@ -1,0 +1,94 @@
+==> stampede
+Compiling 3 files (.ex)
+   1.0s  vus: 10  iterations: 0  errors: 0  load test busy: 1%
+   2.0s  vus: 20  iterations: 0  errors: 0  load test busy: 0%
+   3.0s  vus: 30  iterations: 0  errors: 0  load test busy: 0%
+   4.0s  vus: 40  iterations: 0  errors: 0  load test busy: 0%
+   5.1s  vus: 51  iterations: 0  errors: 0  load test busy: 1%
+   6.1s  vus: 61  iterations: 0  errors: 0  load test busy: 1%
+   7.1s  vus: 71  iterations: 0  errors: 0  load test busy: 1%
+   8.1s  vus: 81  iterations: 0  errors: 0  load test busy: 1%
+   9.1s  vus: 91  iterations: 0  errors: 0  load test busy: 1%
+  10.1s  vus: 101  iterations: 0  errors: 0  load test busy: 1%
+  11.1s  vus: 111  iterations: 0  errors: 0  load test busy: 2%
+  12.1s  vus: 121  iterations: 0  errors: 0  load test busy: 1%
+  13.2s  vus: 132  iterations: 0  errors: 0  load test busy: 2%
+  14.2s  vus: 142  iterations: 0  errors: 0  load test busy: 2%
+  15.2s  vus: 152  iterations: 0  errors: 0  load test busy: 2%
+  16.2s  vus: 162  iterations: 0  errors: 0  load test busy: 2%
+  17.2s  vus: 172  iterations: 0  errors: 0  load test busy: 2%
+  18.2s  vus: 182  iterations: 0  errors: 0  load test busy: 3%
+  19.2s  vus: 192  iterations: 0  errors: 0  load test busy: 3%
+  20.2s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  21.3s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  22.3s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  23.3s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  24.3s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  25.3s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  26.3s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  27.4s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  28.4s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  29.4s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  30.4s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  31.4s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  32.4s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  33.4s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  34.5s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  35.5s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  36.5s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  37.5s  vus: 200  iterations: 0  errors: 0  load test busy: 4%
+  38.5s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  39.5s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  40.5s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  41.6s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  42.6s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  43.6s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  44.6s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  45.6s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  46.6s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  47.7s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  48.7s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  49.7s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  50.7s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  51.7s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  52.7s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  53.8s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  54.8s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  55.8s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  56.8s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  57.8s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+  58.8s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+  59.8s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  60.9s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  61.9s  vus: 200  iterations: 0  errors: 0  load test busy: 2%
+  62.9s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  63.9s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  64.9s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  65.0s  vus: 200  iterations: 0  errors: 0  load test busy: 4%
+  66.0s  vus: 200  iterations: 0  errors: 0  load test busy: 4%
+  67.0s  vus: 200  iterations: 0  errors: 0  load test busy: 4%
+  68.0s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  69.0s  vus: 200  iterations: 0  errors: 0  load test busy: 4%
+  70.0s  vus: 200  iterations: 0  errors: 0  load test busy: 3%
+  71.0s  vus: 161  iterations: 0  errors: 0  load test busy: 3%
+  72.1s  vus: 121  iterations: 0  errors: 0  load test busy: 2%
+  73.1s  vus: 80  iterations: 0  errors: 0  load test busy: 1%
+  74.1s  vus: 39  iterations: 0  errors: 0  load test busy: 1%
+  75.0s  vus: 0  iterations: 0  errors: 0  load test busy: 0%
+==> realtime_bench
+
+RealtimeBench.Rooms ran for 75.0s
+
+  metric              count   rate/s     mean      p50      p90      p95      p99      max
+  channel.join          200     2.67   2.36ms   2.32ms   3.61ms   4.32ms   4.68ms   5.17ms
+  channel.messages   162142  2161.35
+  delivery.latency   162142  2161.35   1.80ms   1.72ms   2.57ms   2.89ms   4.07ms  12.46ms
+  delivery.received  162142  2161.35
+  ws.connect            200     2.67  38.94ms  38.19ms  53.65ms  55.84ms  64.24ms  65.53ms
+
+  delivery
+    162,142 tracked messages received: 0 lost, 0 missed while disconnected, 0 duplicates, 0 out of order
+
+  thresholds
+    pass  iteration.errors count <= 0 (0)
+

@@ -1,0 +1,131 @@
+   1.0s  vus: 51  iterations: 0  errors: 0  load test busy: 1%
+   2.0s  vus: 101  iterations: 0  errors: 0  load test busy: 1%
+   3.0s  vus: 152  iterations: 0  errors: 0  load test busy: 2%
+   4.0s  vus: 202  iterations: 0  errors: 0  load test busy: 2%
+   5.1s  vus: 253  iterations: 0  errors: 0  load test busy: 3%
+   6.1s  vus: 304  iterations: 0  errors: 0  load test busy: 3%
+   7.1s  vus: 354  iterations: 0  errors: 0  load test busy: 4%
+   8.1s  vus: 405  iterations: 0  errors: 0  load test busy: 5%
+   9.1s  vus: 456  iterations: 0  errors: 0  load test busy: 6%
+  10.1s  vus: 507  iterations: 0  errors: 0  load test busy: 7%
+  11.2s  vus: 558  iterations: 0  errors: 0  load test busy: 7%
+  12.2s  vus: 609  iterations: 0  errors: 0  load test busy: 8%
+  13.2s  vus: 661  iterations: 0  errors: 0  load test busy: 7%
+  14.2s  vus: 712  iterations: 0  errors: 0  load test busy: 8%
+  15.3s  vus: 763  iterations: 0  errors: 0  load test busy: 8%
+  16.3s  vus: 814  iterations: 0  errors: 0  load test busy: 8%
+  17.3s  vus: 865  iterations: 0  errors: 0  load test busy: 8%
+  18.3s  vus: 916  iterations: 0  errors: 0  load test busy: 9%
+  19.3s  vus: 967  iterations: 0  errors: 0  load test busy: 9%
+  20.4s  vus: 1000  iterations: 0  errors: 0  load test busy: 9%
+  21.4s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  22.4s  vus: 1000  iterations: 0  errors: 0  load test busy: 11%
+  23.4s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  24.4s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  25.5s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  26.5s  vus: 1000  iterations: 0  errors: 0  load test busy: 11%
+  27.5s  vus: 1000  iterations: 0  errors: 0  load test busy: 11%
+  28.5s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  29.6s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  30.6s  vus: 1000  iterations: 0  errors: 0  load test busy: 11%
+  31.6s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  32.6s  vus: 1000  iterations: 0  errors: 0  load test busy: 13%
+  33.6s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  34.7s  vus: 1000  iterations: 0  errors: 0  load test busy: 11%
+  35.7s  vus: 1000  iterations: 0  errors: 0  load test busy: 11%
+  36.7s  vus: 1000  iterations: 0  errors: 0  load test busy: 11%
+  37.7s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  38.7s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  39.8s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  40.8s  vus: 1000  iterations: 0  errors: 0  load test busy: 13%
+  41.8s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  42.8s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  43.9s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  44.9s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  45.9s  vus: 1000  iterations: 0  errors: 0  load test busy: 11%
+  46.9s  vus: 1000  iterations: 0  errors: 0  load test busy: 8%
+  47.9s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  49.0s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  50.0s  vus: 1000  iterations: 0  errors: 0  load test busy: 9%
+  51.0s  vus: 1000  iterations: 0  errors: 0  load test busy: 9%
+  52.0s  vus: 1000  iterations: 0  errors: 0  load test busy: 8%
+  53.1s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  54.1s  vus: 1000  iterations: 0  errors: 0  load test busy: 9%
+  55.1s  vus: 1000  iterations: 0  errors: 0  load test busy: 9%
+  56.1s  vus: 1000  iterations: 0  errors: 0  load test busy: 9%
+  57.2s  vus: 1000  iterations: 0  errors: 0  load test busy: 9%
+  58.2s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  59.2s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  60.2s  vus: 1000  iterations: 0  errors: 0  load test busy: 9%
+  61.2s  vus: 1000  iterations: 0  errors: 0  load test busy: 9%
+  62.3s  vus: 1000  iterations: 0  errors: 0  load test busy: 8%
+  63.3s  vus: 1000  iterations: 0  errors: 0  load test busy: 11%
+  64.3s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  65.3s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  66.3s  vus: 1000  iterations: 0  errors: 0  load test busy: 11%
+  67.4s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  68.4s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  69.4s  vus: 1000  iterations: 0  errors: 0  load test busy: 13%
+  70.4s  vus: 1000  iterations: 0  errors: 0  load test busy: 11%
+  71.5s  vus: 1000  iterations: 0  errors: 0  load test busy: 11%
+  72.5s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  73.5s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  74.5s  vus: 1000  iterations: 0  errors: 0  load test busy: 11%
+  75.5s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  76.6s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  77.6s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  78.6s  vus: 1000  iterations: 0  errors: 0  load test busy: 11%
+  79.6s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  80.7s  vus: 1000  iterations: 0  errors: 0  load test busy: 11%
+  81.7s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  82.7s  vus: 1000  iterations: 0  errors: 0  load test busy: 9%
+  83.8s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  84.8s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  85.0s  vus: 1000  iterations: 0  errors: 0  load test busy: 9%
+  86.0s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  87.0s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  88.0s  vus: 1000  iterations: 0  errors: 0  load test busy: 10%
+  89.0s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  90.0s  vus: 1000  iterations: 0  errors: 0  load test busy: 12%
+  91.0s  vus: 803  iterations: 0  errors: 0  load test busy: 10%
+  92.0s  vus: 598  iterations: 0  errors: 0  load test busy: 8%
+  93.1s  vus: 391  iterations: 0  errors: 0  load test busy: 5%
+  94.1s  vus: 204  iterations: 0  errors: 0  load test busy: 3%
+  95.0s  vus: 0  iterations: 0  errors: 0  load test busy: 2%
+
+RealtimeBench.Rooms ran for 95.0s
+
+  metric                  count    rate/s      mean       p50       p90       p95       p99       max
+  channel.join             1000     10.52    3.40ms    3.07ms    5.60ms    6.44ms    8.35ms   19.74ms
+  channel.messages      1077111  11335.74
+  delivery.latency      1077111  11335.74    1.50ms    1.30ms    2.52ms    3.07ms    4.68ms   50.53ms
+  delivery.received     1077111  11335.74
+  server.channel.event    54389    572.40     425µs     392µs     596µs     672µs    1.20ms   24.59ms
+  server.channel.join      1000     10.52    2.45ms    2.23ms    3.83ms    4.58ms    6.84ms   18.59ms
+  server.ecto.query          22      0.23    1.12ms    1.06ms    1.83ms    1.86ms    1.98ms    1.98ms
+  server.ecto.queue          22      0.23     127µs      72µs     202µs     206µs     925µs     925µs
+  ws.connect               1000     10.52  113.40ms  105.91ms  192.98ms  217.59ms  255.34ms  282.20ms
+
+  delivery
+    1,077,111 tracked messages received: 0 lost, 0 missed while disconnected, 0 duplicates, 0 out of order
+
+  server
+    rtA@127.0.0.1, rtB@127.0.0.1 at its busiest: schedulers 12% busy, 0.51 GB of memory, 3,922 processes, run queue 8
+    scheduler time: 4% running code, 2% in ports, 48% other, mostly spinning while waiting for work, 45% sleeping
+    work by kind of process: 26% RealtimeWeb.RealtimeChannel.join/3 (1,000 processes), 24% :cowboy_clear.connection_process/4 (1,000 processes), 15% Phoenix.CodeReloader.Server (2 processes)
+    where the busiest processes were, from 2 profiles, 91 samples of up to 30 processes:
+       58%  :erlang.port_control/3, called from anonymous fn/1 in Realtime.DistributedMetrics.info/0 (lib/realtime/monitoring/distributed_metrics.ex:21)
+       28%  :erlang.port_info/2, called from anonymous fn/1 in Realtime.DistributedMetrics.info/0 (lib/realtime/monitoring/distributed_metrics.ex:21)
+        6%  Realtime.DistributedMetrics.info/0 (lib/realtime/monitoring/distributed_metrics.ex:26)
+    queries that took the most time:
+         1.98ms p95          6x    0.0 per request  SELECT t0."id", t0."name", t0."external_id", t0."jwt_secret", t0."jwt_jwks", t0."postgres_...
+         1.59ms p95         10x    0.0 per request  SELECT f0."id", f0."name", f0."enabled", f0."rollout_percentage", f0."bucket_key", f0."ins...
+         1.86ms p95          6x    0.0 per request  SELECT e0."id", e0."type", e0."settings", e0."tenant_external_id", e0."inserted_at", e0."u...
+    database at its busiest: 12 commits/s, 0 rows written/s, 531 rows read/s, 17 connections, 0.00 MB of WAL/s
+    postgres settings: shared_buffers 128MB (default), effective_cache_size 128MB, work_mem 4MB (default), random_page_cost 4 (default), max_wal_size 1GB (default), max_connections 100 (default), synchronous_commit on (default)
+    database pool of 10: queries waited up to 498µs for a connection
+
+  thresholds
+    pass  iteration.errors count <= 0 (0)
+
+EXIT 0

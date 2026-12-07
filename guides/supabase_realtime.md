@@ -308,3 +308,17 @@ Postgres Changes, one insert a second per user for 30 seconds, with a
 Stampede took care of the connections, heartbeats and replies, so apart
 from the serializer and a few helpers, the scenarios above are the whole
 load test.
+
+## Checking every message, chaos and crowds
+
+[`bench/realtime`](https://github.com/mandar1045/stampede/tree/main/bench/realtime)
+runs Realtime as a cluster of two dev nodes, with users in each room on
+both, and tries the checks from the [delivery](delivery.md),
+[chaos](chaos.md), [probe](probe.md) and [crowd](crowd.md) guides on it.
+1,077,111 tracked broadcasts crossed the cluster with none lost, and while
+the two nodes were split for 15 seconds, every message between them was
+lost without an error or a dropped connection.
+
+The delivery check's marker goes at the top of a broadcast's payload, so
+track broadcasts sent as JSON, without the serializer above: Realtime only
+passes on the inner payload of a binary one.
