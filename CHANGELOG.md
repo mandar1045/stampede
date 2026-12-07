@@ -124,6 +124,18 @@
     Killing `MyApp.PubSub` took fresh Phoenix apps down within milliseconds,
     as its registry's partitions hold on to their names for a moment and
     every restart fails. The chaos guide says why, and what to kill instead
+  * Recording a crowd follows a user through a login that starts a new
+    session, as `phx.gen.auth` does, and through flash messages. Each cut a
+    visitor in two: on a fresh `phx.gen.auth` app, half the sessions seemed
+    to start at `POST /users/log-in`. The browser sends the cookie the last
+    response set, so a request with a cookie it saw set carries on the same
+    visitor, and sampling still takes all of a visitor or none
+  * Scenarios from `mix stampede.gen.crowd` keep each visitor's cookies, so
+    a login holds, start each visitor with none, count a LiveView event that
+    goes to another page as handled, as saving a form often does, and show
+    the call to fill in for requests other than GET
+  * `Stampede.LiveView.change/4` says which field changed, as a browser
+    does, which `handle_event/3` gets as `"_target"`
 
 ## v1.4.0 (2026-11-08)
 

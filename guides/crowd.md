@@ -85,12 +85,14 @@ defmodule Postapp.Load.Crowd do
 
   @impl true
   def run(vu) do
+    # Each visitor is someone new, with a browser of their own.
+    Stampede.HTTP.clear_cookies()
     state = Stampede.Crowd.walk(vu.data, %{}, &step/2)
     if view = state[:view], do: Stampede.LiveView.close(view)
   end
 
   defp step("GET /api/feed", state) do
-    {:ok, _response} = Stampede.HTTP.get(@base <> "/api/feed")
+    {:ok, _response} = Stampede.HTTP.get(@base <> "/api/feed", cookies: true)
     state
   end
 
@@ -133,10 +135,40 @@ Then fill in what it couldn't know, where it says `CHANGE_ME`:
     sent, with `"CHANGE_ME"` for strings, `1` for numbers and `true` for
     booleans.
   * Requests other than GET aren't sent, as their bodies weren't kept. Fill
-    them in, or leave them out.
+    them in, or leave them out. Each has the call to fill in, in a comment,
+    such as the form a login posts.
+
+Visitors keep their cookies from step to step, so once one logs in, the
+pages after are theirs, and each new visitor starts with none. A LiveView
+event that sends the visitor to another page, as saving a form often does,
+counts as handled, and the next step goes on from there.
+
+Visitors who were already partway through when the recording started begin
+where it first saw them, such as on a page behind a login. In your app,
+they'd have come back with a cookie that kept them logged in, so give them
+one: log them in before their first page that needs it.
 
 That one replayed against the same app, with 2,116 visitors in 30 seconds, and
 no errors.
+
+## How close it comes
+
+On a fresh `phx.gen.auth` app with a LiveView CRUD of posts, 225 visitors
+who logged in with their password, then read, wrote and edited posts, were
+recorded for 45 seconds. They browsed with fixed odds: 55% read a post, 20%
+wrote one, 15% edited one and 10% went back to the list. The model had them
+at 55.5%, 19.6%, 14.3% and 10.6%.
+
+The generated scenario, with its login filled in, replayed 305 visitors in a
+minute with no errors. Recording the replay gave the same model back: for
+every step, the odds of each next one were within 0.054 of the original's,
+counting the difference over all of them.
+
+What a model like this can't keep is how long sessions are. The chance that
+a visitor leaves after a step is the same however many steps came before,
+so lengths come out more spread than recorded: 8 steps at the median and 20
+at p90 in the replay, against 11 and 17. A walk stops at twice the longest
+session recorded.
 
 ## Steps
 
@@ -174,6 +206,13 @@ came from. Only a hash of that is kept, with a salt that's only for this
 recording, so it can't be matched to anything else, and the hashes never
 leave the app's node. A channel's socket is a session of its own, as nothing
 in it says which page it's on.
+
+A session can change under a user, as when `phx.gen.auth` logs them in and
+starts a new one, or when a flash message is put in it and shown. The
+browser sends the cookie the last response set, so it follows them by that:
+a request with a cookie it saw set carries on the same user, followed or
+not, under what the app knows them by now. Flash messages and CSRF tokens
+are left out of what a session is known by, as they come and go.
 
 ## What it does to your app
 
