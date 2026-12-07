@@ -29,8 +29,8 @@ defmodule Stampede.Probe.Profiler do
   @depth 40
   @stacks 2_000
 
-  # Samples `targets`, a list of {pid, kind}, or the busiest processes it
-  # finds with `:busiest`, for `duration` milliseconds, and sends the
+  # Samples `targets`, a list of {pid, kind}, or with `{:busiest, also}`, the
+  # busiest processes it finds and `also`, for `duration` milliseconds, and sends the
   # profile to `to` as {:profiled, ref, profile}.
   def start(targets, duration, to, ref) do
     spawn(fn ->
@@ -43,9 +43,9 @@ defmodule Stampede.Probe.Profiler do
   # Before the first look at the processes, it finds the busiest itself.
   @find 200
 
-  def run(:busiest, duration) do
+  def run({:busiest, also}, duration) do
     started = now()
-    targets = Work.busiest(@find)
+    targets = Enum.uniq_by(also ++ Work.busiest(@find), &elem(&1, 0))
     profile = run(targets, max(duration - (now() - started), 0))
     %{profile | milliseconds: now() - started}
   end

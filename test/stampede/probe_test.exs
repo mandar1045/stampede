@@ -340,6 +340,28 @@ defmodule Stampede.ProbeTest do
   describe "inside the app" do
     alias Stampede.Test.Crunching
 
+    # The agent looks for the busiest processes every 5 seconds, and profiles
+    # used to sample those of the last look, from before the processes a
+    # --find-limit step had just started. Here the work starts after the
+    # second look, about a second in, and the next is at about 6 seconds.
+    test "profiles the processes busy as the profile starts, not at the last look" do
+      clogged = spawn(fn -> receive(do: (:stop -> :ok)) end)
+      for n <- 1..200, do: send(clogged, {:pile, n})
+
+      try do
+        result =
+          Stampede.run(Crunching,
+            stages: [{2_000, 0}, {100, 2}, {2_400, 2}],
+            probe: node(),
+            profile: [at: [3_000], for: 1_500]
+          )
+
+        assert [%{function: "Stampede.TestHot.spin/2"} | _] = result.server.profile.functions
+      after
+        send(clogged, :stop)
+      end
+    end
+
     test "finds the hot function first, the line it's on, and the kind of process it ran in" do
       result =
         Stampede.run(Crunching,

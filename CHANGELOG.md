@@ -153,6 +153,10 @@
     one had no channel or page for their steps, and did nothing. On
     Realtime, where people stay connected, a recording that began during a
     ramp left out 28 of 100
+  * A profile looks for the busiest processes as it starts. It used to
+    take them from the probe's last look, which can be 5 seconds old, so it
+    missed processes started since, such as those of the `--find-limit`
+    step it profiled, and could come back empty
   * `mix stampede.gen.crowd --out` into another directory writes a path to
     the model that works from there, and makes the directory. A scenario for
     channels alone no longer warns about `@base`

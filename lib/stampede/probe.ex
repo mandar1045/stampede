@@ -361,7 +361,6 @@ defmodule Stampede.Probe.Agent do
       database_pid: database,
       work: nil,
       scanning?: false,
-      busiest: [],
       clogged: [],
       profiling: %{}
     }
@@ -375,7 +374,7 @@ defmodule Stampede.Probe.Agent do
         Process.send_after(self(), :sample, @interval)
         state |> sample() |> scan() |> loop()
 
-      {:scanned, work, queues, busiest, scan} ->
+      {:scanned, work, queues, _busiest, scan} ->
         if work, do: send(state.controller, {:probe_work, self(), work})
 
         if queues != [] do
@@ -383,7 +382,7 @@ defmodule Stampede.Probe.Agent do
         end
 
         clogged = Enum.map(queues, &{&1.pid, &1.process})
-        loop(%{state | work: scan, scanning?: false, busiest: busiest, clogged: clogged})
+        loop(%{state | work: scan, scanning?: false, clogged: clogged})
 
       {:database, database} ->
         # A newer reading replaces one not sent yet, but not the settings it had.
@@ -507,17 +506,12 @@ defmodule Stampede.Probe.Agent do
     %{state | marked: counts, requests: requests}
   end
 
-  # Profiles the busiest processes of the last look, and those with the
-  # longest queues, as one that can't keep up is always busy. Before the
-  # first look, the profiler finds them itself.
+  # Profiles the busiest processes as the profile starts, which the
+  # profiler finds, and those with the longest queues at the last look, as
+  # one that can't keep up is always busy. The last look's busiest can be 5
+  # seconds old, from before the processes a --find-limit step started.
   defp profile(state, ref, duration) do
-    targets =
-      case Enum.uniq_by(state.clogged ++ state.busiest, &elem(&1, 0)) do
-        [] -> :busiest
-        targets -> targets
-      end
-
-    Profiler.start(targets, duration, self(), ref)
+    Profiler.start({:busiest, state.clogged}, duration, self(), ref)
     %{state | profiling: Map.put(state.profiling, ref, true)}
   end
 
