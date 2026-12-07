@@ -508,7 +508,7 @@ defmodule Stampede.Reporter.HTML do
     missed = Map.get(totals, "delivery.missed", 0)
 
     rejoin =
-      case metrics["channel.rejoin"] do
+      case metrics["channel.rejoin"] || metrics["ws.reconnect"] do
         nil -> []
         rejoin -> [{"Rejoin p95", milliseconds(rejoin.p95), "after a dropped connection"}]
       end

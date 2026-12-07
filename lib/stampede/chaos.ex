@@ -288,7 +288,7 @@ defmodule Stampede.Chaos do
       count = fn summary, name -> get_in(summary.metrics, [name, :count]) || 0 end
 
       rejoin =
-        case window.metrics["channel.rejoin"] do
+        case window.metrics["channel.rejoin"] || window.metrics["ws.reconnect"] do
           %{count: count, p50: p50, p95: p95, max: max} ->
             %{count: count, p50: p50, p95: p95, max: max}
 

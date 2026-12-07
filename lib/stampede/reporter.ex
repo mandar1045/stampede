@@ -224,7 +224,7 @@ defmodule Stampede.Reporter do
     count = fn name -> get_in(metrics, ["delivery." <> name, :count]) || 0 end
 
     rejoin =
-      case metrics["channel.rejoin"] do
+      case metrics["channel.rejoin"] || metrics["ws.reconnect"] do
         nil -> ""
         rejoin -> ", rejoined in #{milliseconds(rejoin.p95)} at p95"
       end
