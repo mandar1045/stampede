@@ -182,6 +182,10 @@ defmodule Stampede.BaselineTest do
     args = ["--vus", "2", "--duration", "300ms", "--repeat", "2"]
     capture_io(fn -> Mix.Tasks.Stampede.Run.run(args ++ ["--out", base, path]) end)
 
+    # The second run compiles the file again. Unloaded first, the module
+    # isn't redefined, which would warn on the stderr other tests capture.
+    :code.delete(Stampede.BaselineTest.Task)
+    :code.purge(Stampede.BaselineTest.Task)
     System.put_env("SLEEP", "25")
 
     try do

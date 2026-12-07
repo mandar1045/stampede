@@ -102,8 +102,10 @@ defmodule Stampede.RunnerTest do
     assert warning =~ "#{format(processes)} processes and #{format(files)} open files"
     assert warning =~ ~s(--erl "+P 4000000" and ulimit -n)
 
-    assert ExUnit.CaptureIO.capture_io(:stderr, fn -> Stampede.run(Observed, duration: 100) end) ==
-             ""
+    # Only its own warning, as other tests running alongside may write to
+    # stderr too.
+    refute ExUnit.CaptureIO.capture_io(:stderr, fn -> Stampede.run(Observed, duration: 100) end) =~
+             "can run up to"
   end
 
   defp format(number), do: Stampede.Reporter.amount(number, :vus)
