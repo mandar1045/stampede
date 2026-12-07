@@ -96,6 +96,62 @@ EventBridge schedule terminates them all 5 minutes later in case one can't.
 
 ## Results
 
+### What checking every message costs, at 100,000 users (December 7, 2026)
+
+Stampede 1.5 can check that every message a VU sends reaches everyone who
+should hear it, once and in order. This measures what that check, the probe
+and the profiler cost at scale. One r7g.2xlarge (8 cores, 64 GB) runs the
+stock app, and five r7g.xlarge make the load, each from 4 extra addresses.
+Every user joins a room of 100 and says something every 60 to 120 seconds,
+which the app broadcasts to the room:
+[`load/loadtest/rooms.exs`](load/loadtest/rooms.exs). At 100,000 users that's
+about 1,100 messages a second, and 111,000 deliveries.
+
+```console
+$ ./l10.sh    # all four runs, about 2 hours 15 minutes
+```
+
+The same 100,000 users three times, each for a 5-minute ramp and a 10-minute
+hold, then an hour at 50,000 with everything on:
+
+| | Untracked | Tracked | Tracked, probe, profiler | The hour, at 50,000 |
+|---|---:|---:|---:|---:|
+| Messages delivered | 78,501,129 | 78,521,603 | 78,550,968 | 205,921,200 |
+| Lost, duplicated, out of order | | **0, 0, 0** | **0, 0, 0** | **0, 0, 0** |
+| Errors | 0 | 0 | 0 | 0 |
+| Join p95 | 871µs | 773µs | 889µs | 620µs |
+| Delivery p50 / p99 | | 620µs / 1.27ms | 646µs / 1.50ms | 620µs / 1.20ms |
+| Server CPU, in the hold | 39.7% | 40.3% | 35.6% | 21.6% |
+| Loader CPU, average | 29.6% | 31.5% | 30.8% | 13.4% |
+| Loader memory, average | 1.56 GB | 1.97 GB | 1.95 GB | 1.21 GB |
+
+[`untracked`](results/20261207-0810-rooms-100000-untracked),
+[`tracked`](results/20261207-0835-rooms-100000-tracked),
+[`tracked, probe, profiler`](results/20261207-0852-rooms-100000-tracked-probe-profile),
+[`the hour`](results/20261207-0908-rooms-50000-soak-probe-profile).
+
+Checking every one of 87,000 deliveries a second cost the loaders about 2
+points of CPU and 20 KB per user, and the server nothing. Watching the server
+with the probe and the profiler didn't show in its CPU either: 35.6% against
+40.3%, which is within what runs vary by.
+
+Over the hour, the server's memory went from 2,696 MB once everyone was in to
+2,763 MB at the end, and peaked at 2,851 MB at the end of the ramp. The
+loaders' grew about 6% in the first half and then held. Nothing leaked.
+
+Two things in the probe's summary were wrong, both fixed since. Past 20,000
+processes it looks at a sample and scales it up, and the shares by kind of
+process came to 102%. And the hour's six profiles caught the busiest
+processes waiting 81,720 times and running none, as each socket works for a
+moment per message, so the summary left the profile out without a word. It
+now says a profile is too small to go by.
+
+The first try at this put most users in ten rooms of 8,000, as only the main
+loader was told how many VUs there are, and the fan-out buried the server.
+Rooms come from the VU id now, which is unique across loaders. Then a
+moment when my connection couldn't reach a loader ended two runs halfway, as
+`run.sh` took it to mean the run was over. It asks again now.
+
 ### A chat app on Postgres with 100 million messages (November 8, 2026)
 
 The runs below hold connections that barely touch a database, and the question
