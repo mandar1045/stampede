@@ -192,8 +192,21 @@ defmodule Stampede.Probe.Crowd do
   @doc false
   def handle(event, measurements, metadata, config) do
     case step(event, measurements, metadata, config.table) do
-      {key, name, info, at} -> add(config, key, name, info, at)
-      nil -> :ok
+      {key, name, info, at, {sent, set}} ->
+        add(config, key, name, info, at, carry(config, sent, key))
+        remember(config, set, key, at)
+
+      {:cookies, key, {sent, set}, at} ->
+        if carry(config, sent, key) == :skip and room?(config.table),
+          do: :ets.insert(config.table, {{:skip, session_id(config, key)}, at})
+
+        remember(config, set, key, at)
+
+      {key, name, info, at} ->
+        add(config, key, name, info, at, nil)
+
+      nil ->
+        :ok
     end
   rescue
     # A recording never breaks the app: at the first sign of trouble, it stops.
@@ -205,12 +218,20 @@ defmodule Stampede.Probe.Crowd do
   ## Steps, by name only
 
   defp step([:phoenix, :router_dispatch, :stop], measurements, %{conn: conn} = metadata, _table) do
-    if metadata[:plug] == Phoenix.LiveView.Plug or metadata[:route] == nil do
-      nil
-    else
-      at = now() - System.convert_time_unit(measurements[:duration] || 0, :native, :millisecond)
-      name = "#{conn.method} #{metadata.route}"
-      {http_key(conn), name, %{kind: "http", method: conn.method, route: metadata.route}, at}
+    cond do
+      metadata[:route] == nil ->
+        nil
+
+      # A request that renders a LiveView isn't a step, as its mount is, but
+      # it can set the session's cookie, as the first page does.
+      metadata[:plug] == Phoenix.LiveView.Plug ->
+        {:cookies, http_key(conn), {session_cookie(conn), response_cookie(conn)}, now()}
+
+      true ->
+        at = now() - System.convert_time_unit(measurements[:duration] || 0, :native, :millisecond)
+        name = "#{conn.method} #{metadata.route}"
+        info = %{kind: "http", method: conn.method, route: metadata.route}
+        {http_key(conn), name, info, at, {session_cookie(conn), response_cookie(conn)}}
     end
   end
 
@@ -374,6 +395,78 @@ defmodule Stampede.Probe.Crowd do
     _unfetched -> nil
   end
 
+  # The session cookie the response set, when the session changed.
+  defp response_cookie(conn) do
+    conn
+    |> Map.get(:resp_cookies, %{})
+    |> Enum.filter(fn {name, cookie} ->
+      String.starts_with?(name, "_") and is_binary(cookie[:value])
+    end)
+    |> Enum.max_by(fn {_name, cookie} -> byte_size(cookie.value) end, fn -> nil end)
+    |> case do
+      nil -> nil
+      {_name, cookie} -> cookie.value
+    end
+  end
+
+  # A session can change what the app knows it by, as at a login, which
+  # starts a new session, or when a flash message is shown and taken out.
+  # The browser is the same: it sends the cookie the last response set. So a
+  # request that brings a cookie a response set before carries on what was
+  # decided for that session: followed, under what the app knows it by now,
+  # or not. Only a salted hash of a cookie is kept.
+  defp carry(_config, nil, _key), do: nil
+
+  defp carry(config, cookie, key) do
+    table = config.table
+    session = session_id(config, key)
+
+    case :ets.lookup(table, cookie_id(config, cookie)) do
+      [{_cookie, ^session, _at}] ->
+        nil
+
+      [{_cookie, earlier, _at}] ->
+        cond do
+          :ets.lookup(table, {:skip, earlier}) != [] ->
+            :skip
+
+          :ets.lookup(table, {:session, session}) != [] ->
+            :follow
+
+          true ->
+            case :ets.take(table, {:session, earlier}) do
+              [{_key, last, last_at, started, steps}] ->
+                :ets.insert(table, {{:session, session}, last, last_at, started, steps})
+                :follow
+
+              [] ->
+                nil
+            end
+        end
+
+      [] ->
+        nil
+    end
+  end
+
+  # The cookie a response set belongs to the session that set it.
+  defp remember(_config, nil, _key, _at), do: :ok
+
+  defp remember(config, cookie, key, at) do
+    if room?(config.table),
+      do: :ets.insert(config.table, {cookie_id(config, cookie), session_id(config, key), at})
+
+    :ok
+  end
+
+  defp cookie_id(config, cookie), do: {:cookie, :erlang.phash2({config.salt, :cookie, cookie})}
+
+  # Sessions it isn't following, and cookies, are only kept to tell what a
+  # session was, so they're left out rather than let the table grow past
+  # this, which falls back to telling sessions apart by what the app knows
+  # them by.
+  defp room?(table), do: :ets.info(table, :size) < 3 * @max_sessions
+
   defp header(conn, name) do
     case List.keyfind(conn.req_headers, name, 0) do
       {_name, value} -> value
@@ -388,10 +481,11 @@ defmodule Stampede.Probe.Crowd do
     end || {:transport, socket.transport_pid}
   end
 
-  # The CSRF token is put in a session the first time a page needs it, so
-  # it's left out, unless it's all there is.
+  # The CSRF token is put in a session the first time a page needs it, and a
+  # flash message is only there until it's shown, so they're left out, unless
+  # the token is all there is.
   defp session_key(session) do
-    case Map.delete(session, "_csrf_token") do
+    case Map.drop(session, ["_csrf_token", "phoenix_flash"]) do
       empty when map_size(empty) == 0 ->
         if token = session["_csrf_token"], do: {:csrf, token}
 
@@ -400,21 +494,40 @@ defmodule Stampede.Probe.Crowd do
     end
   end
 
-  defp add(config, key, name, info, at) do
+  defp session_id(config, key), do: :erlang.phash2({config.salt, key})
+
+  defp sampled?(config, key),
+    do: :erlang.phash2({config.salt, :sample, key}, 10_000) < config.sample
+
+  defp add(config, key, name, info, at, carried) do
     table = config.table
-    session = :erlang.phash2({config.salt, key})
+    session = session_id(config, key)
 
-    # The same sessions are in the sample every time.
-    if :erlang.phash2({config.salt, :sample, key}, 10_000) < config.sample do
-      bump(table, :events, 1)
-      :ets.insert_new(table, {{:step, name}, info})
+    case :ets.lookup(table, {:session, session}) do
+      # A session followed so far is followed to its end, even under what
+      # the app knows it by after a login.
+      [{_key, last, last_at, started, steps}] ->
+        bump(table, :events, 1)
+        :ets.insert_new(table, {{:step, name}, info})
+        transition(table, last, name, at - last_at)
+        :ets.insert(table, {{:session, session}, name, at, started, steps + 1})
 
-      case :ets.lookup(table, {:session, session}) do
-        [{_key, last, last_at, started, steps}] ->
-          transition(table, last, name, at - last_at)
-          :ets.insert(table, {{:session, session}, name, at, started, steps + 1})
+      # The same sessions are in the sample every time, and a session keeps
+      # being left out after a login, as its cookie says.
+      [] ->
+        follow? =
+          case carried do
+            :follow -> true
+            :skip -> false
+            nil -> :ets.lookup(table, {:skip, session}) == [] and sampled?(config, key)
+          end
 
-        [] ->
+        if not follow? do
+          if room?(table), do: :ets.insert(table, {{:skip, session}, at})
+        else
+          bump(table, :events, 1)
+          :ets.insert_new(table, {{:step, name}, info})
+
           if total(table, :active) < @max_sessions do
             bump(table, :sessions, 1)
             bump(table, :active, 1)
@@ -424,7 +537,7 @@ defmodule Stampede.Probe.Crowd do
           else
             bump(table, :ignored, 1)
           end
-      end
+        end
     end
 
     :ok
@@ -461,6 +574,15 @@ defmodule Stampede.Probe.Crowd do
       bump(table, :active, -1)
       bump(table, {:t, last, :end}, 1)
       bump(table, {:length, steps}, 1)
+    end
+
+    # What it kept to tell sessions apart goes when they do.
+    if before == :all do
+      :ets.match_delete(table, {{:skip, :_}, :_})
+      :ets.match_delete(table, {{:cookie, :_}, :_, :_})
+    else
+      :ets.select_delete(table, [{{{:skip, :_}, :"$1"}, [{:<, :"$1", before}], [true]}])
+      :ets.select_delete(table, [{{{:cookie, :_}, :_, :"$1"}, [{:<, :"$1", before}], [true]}])
     end
 
     :ok

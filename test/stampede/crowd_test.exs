@@ -244,6 +244,62 @@ defmodule Stampede.CrowdTest do
     end
   end
 
+  # A login, as phx.gen.auth does it: the session is a new one, with a flash
+  # in it until the next page shows it.
+  defmodule LoggingIn do
+    use Stampede.Scenario
+
+    @impl true
+    def run(vu) do
+      Stampede.HTTP.clear_cookies()
+      url = &Stampede.TestEndpoint.page_url/1
+
+      {:ok, %{status: 302}} =
+        Stampede.HTTP.get(url.("/sign-in/guest-#{vu.id}-#{vu.iteration}"), cookies: true)
+
+      Process.sleep(30)
+
+      {:ok, %{status: 302}} =
+        Stampede.HTTP.get(url.("/switch/user-#{vu.id}-#{vu.iteration}"), cookies: true)
+
+      Process.sleep(30)
+      {:ok, %{status: 200}} = Stampede.HTTP.get(url.("/plain"), cookies: true)
+      Process.sleep(30)
+      {:ok, view} = Stampede.LiveView.connect(url.("/counter"), cookies: true)
+      :ok = Stampede.LiveView.close(view)
+      Stampede.increment("did.visit")
+    end
+  end
+
+  test "follows a visitor through a login that starts a new session" do
+    recording = Task.async(fn -> Crowd.record(node(), for: 3_000, sample: 1.0, idle: 300) end)
+    Process.sleep(200)
+    result = Stampede.run(LoggingIn, vus: 3, duration: 2_500, graceful_stop: 5_000)
+    model = Task.await(recording, 10_000)
+    visits = result.metrics["did.visit"].count
+
+    assert model["sessions"] == visits
+    assert transitions(model, "start") == %{"GET /sign-in/:name" => visits}
+    assert transitions(model, "GET /sign-in/:name") == %{"GET /switch/:name" => visits}
+    assert transitions(model, "GET /switch/:name") == %{"GET /plain" => visits}
+    assert transitions(model, "GET /plain") == %{"live /counter" => visits}
+  end
+
+  test "follows a sampled visitor all the way through a login, or not at all" do
+    recording = Task.async(fn -> Crowd.record(node(), for: 3_000, sample: 0.5, idle: 300) end)
+    Process.sleep(200)
+    result = Stampede.run(LoggingIn, vus: 4, duration: 2_500, graceful_stop: 5_000)
+    model = Task.await(recording, 10_000)
+    visits = result.metrics["did.visit"].count
+    followed = model["sessions"]
+
+    assert followed > visits * 0.2 and followed < visits * 0.8
+    assert transitions(model, "start") == %{"GET /sign-in/:name" => followed}
+    assert transitions(model, "GET /sign-in/:name") == %{"GET /switch/:name" => followed}
+    assert transitions(model, "GET /switch/:name") == %{"GET /plain" => followed}
+    assert transitions(model, "GET /plain") == %{"live /counter" => followed}
+  end
+
   test "records a crowd on the app, and writes a scenario that walks it", %{tmp_dir: dir} do
     recording = Task.async(fn -> Crowd.record(node(), for: 3_500, sample: 1.0, idle: 300) end)
     Process.sleep(200)

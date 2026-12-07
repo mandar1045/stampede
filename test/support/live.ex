@@ -25,6 +25,7 @@ defmodule Stampede.TestRouter do
     get "/moved", Stampede.TestPageController, :moved
     get "/loop", Stampede.TestPageController, :loop
     get "/sign-in/:name", Stampede.TestPageController, :sign_in
+    get "/switch/:name", Stampede.TestPageController, :switch
     post "/sign-in", Stampede.TestPageController, :sign_in_form
 
     live_session :elsewhere do
@@ -88,6 +89,18 @@ defmodule Stampede.TestPageController do
     conn
     |> Plug.Conn.put_session("visitor", name)
     |> redirect(to: "/counter")
+  end
+
+  # As phx.gen.auth logs a user in: a new session, so nothing from before
+  # carries over, and a flash to say so on the next page.
+  def switch(conn, %{"name" => name}) do
+    conn
+    |> fetch_flash()
+    |> Plug.Conn.configure_session(renew: true)
+    |> Plug.Conn.clear_session()
+    |> Plug.Conn.put_session("visitor", name)
+    |> put_flash(:info, "Welcome back!")
+    |> redirect(to: "/plain")
   end
 
   def sign_in_form(conn, %{"user" => %{"name" => name, "password" => "open sesame"}}) do
