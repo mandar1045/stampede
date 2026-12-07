@@ -227,7 +227,8 @@ defmodule Stampede.WebSocket.Client do
   defp stamp(state, frame, false), do: {frame, state.sender}
 
   defp stamp(state, payload, stream) do
-        {payload, sender} = Delivery.stamp_stream(state.sender, stream, payload)
+    Delivery.sweep_fully()
+    {payload, sender} = Delivery.stamp_stream(state.sender, stream, payload)
     {{:text, JSON.encode!(payload)}, sender}
   end
 
@@ -235,7 +236,8 @@ defmodule Stampede.WebSocket.Client do
 
   defp track_delivery(state, text) do
     Enum.reduce(Delivery.scan(text), state, fn {sender, seq, sent_at}, state ->
-            {heard, counts} = Delivery.observe(state.heard[sender], seq)
+      Delivery.sweep_fully()
+      {heard, counts} = Delivery.observe(state.heard[sender], seq)
       for {name, amount} <- counts, do: Metrics.increment(state.metrics, name, amount)
 
       if not List.keymember?(counts, "delivery.duplicates", 0) do

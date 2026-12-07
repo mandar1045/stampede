@@ -230,6 +230,28 @@ defmodule Stampede.Delivery do
     System.convert_time_unit(microseconds, :microsecond, :native)
   end
 
+  # A socket that tracks messages makes a new copy of what it heard with
+  # each one, and with OTP's defaults the old copies pile up in its old heap
+  # until it fills: about 79 KB a socket hearing 100 senders, against 29 KB
+  # when every collection is a full one. With 2,000 VUs hearing 35,000
+  # messages a second, that was 155 MB less for the load test, for 0.1
+  # points more of its busy time. So a process switches to full collections
+  # the first time it tracks a message. Sockets that track nothing keep the
+  # defaults.
+  def sweep_fully do
+    if Process.get(__MODULE__) == nil do
+      Process.put(__MODULE__, :swept)
+
+      try do
+        :erlang.process_flag(:fullsweep_after, 0)
+      rescue
+        ArgumentError -> :ok
+      end
+    end
+
+    :ok
+  end
+
   ## Handing over to the VU's next socket
 
   # A socket whose connection dropped sends what it knew to the VU that owns

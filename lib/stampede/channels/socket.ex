@@ -363,6 +363,7 @@ defmodule Stampede.Channels.Socket do
   defp track_live_events(_message, state), do: state
 
   defp observe(state, topic, sender, seq, sent_at) do
+    Delivery.sweep_fully()
     by_sender = Map.get(state.heard, topic, %{})
     {heard, counts} = Delivery.observe(by_sender[sender], seq)
 
@@ -376,10 +377,12 @@ defmodule Stampede.Channels.Socket do
   end
 
   defp stamp(state, topic, payload, true) do
+    Delivery.sweep_fully()
     Delivery.stamp(state.sender, topic, payload)
   end
 
   defp stamp(state, _topic, %{"value" => value} = payload, {:live, stream}) do
+    Delivery.sweep_fully()
     {value, sender} = Delivery.stamp_stream(state.sender, stream, value)
     {%{payload | "value" => value}, sender}
   end
