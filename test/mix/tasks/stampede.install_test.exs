@@ -13,6 +13,45 @@ defmodule Mix.Tasks.Stampede.InstallTest do
     |> assert_has_notice(&(&1 =~ "mix stampede.run loadtest/home.exs --dashboard"))
   end
 
+  test "adds Stampede to the dev and test environments only" do
+    igniter =
+      test_project(files: %{"mix.exs" => mix_exs(~s({:stampede, "~> 1.5"}))})
+      |> Igniter.compose_task("stampede.install", [])
+
+    assert mix_exs_of(igniter) =~ ~s({:stampede, "~> 1.5", only: [:dev, :test]})
+  end
+
+  test "leaves Stampede as it is when it's declared another way" do
+    igniter =
+      test_project(files: %{"mix.exs" => mix_exs(~s({:stampede, path: "../stampede"}))})
+      |> Igniter.compose_task("stampede.install", [])
+
+    assert mix_exs_of(igniter) =~ ~s({:stampede, path: "../stampede"})
+    refute mix_exs_of(igniter) =~ "only:"
+  end
+
+  defp mix_exs(dep) do
+    """
+    defmodule Test.MixProject do
+      use Mix.Project
+
+      def project do
+        [app: :test, version: "0.1.0", deps: deps()]
+      end
+
+      defp deps do
+        [
+          #{dep}
+        ]
+      end
+    end
+    """
+  end
+
+  defp mix_exs_of(igniter) do
+    igniter.rewrite |> Rewrite.source!("mix.exs") |> Rewrite.Source.get(:content)
+  end
+
   test "keeps a scenario that already exists" do
     test_project(files: %{"loadtest/home.exs" => "# mine\n"})
     |> Igniter.compose_task("stampede.install", [])

@@ -40,12 +40,13 @@ if Code.ensure_loaded?(Igniter) do
 
     @path "loadtest/home.exs"
 
+    # No `only: [:dev, :test]` here, as Igniter 0.9.0 writes it into mix.exs
+    # as `only: :dev, :test`, which doesn't compile. dev_and_test/1 sets it.
     @impl Igniter.Mix.Task
     def info(_argv, _composing_task) do
       %Igniter.Mix.Task.Info{
         group: :stampede,
         example: __MODULE__.Docs.example(),
-        only: [:dev, :test],
         schema: [ci: :boolean]
       }
     end
@@ -55,6 +56,7 @@ if Code.ensure_loaded?(Igniter) do
       module = igniter |> Igniter.Project.Module.module_name("Load.Home") |> inspect()
 
       igniter
+      |> dev_and_test()
       |> Igniter.create_new_file(@path, Scenario.scenario(:http, module, @path), on_exists: :skip)
       |> ci(igniter.args.options[:ci])
       |> Igniter.add_notice("""
@@ -66,6 +68,21 @@ if Code.ensure_loaded?(Igniter) do
       Generate scenarios for channels and LiveViews with
       mix stampede.gen.scenario. The docs are at https://stampede.hexdocs.pm
       """)
+    end
+
+    # Stampede is for the dev and test environments. Igniter adds it as
+    # `{:stampede, requirement}`, and a dependency declared any other way,
+    # such as with a path, is left as it is.
+    defp dev_and_test(igniter) do
+      with {:ok, declaration} when is_binary(declaration) <-
+             Igniter.Project.Deps.get_dep(igniter, :stampede),
+           {:ok, {:stampede, requirement}} when is_binary(requirement) <-
+             Code.string_to_quoted(declaration) do
+        dep = {:stampede, requirement, only: [:dev, :test]}
+        Igniter.Project.Deps.add_dep(igniter, dep, yes?: true)
+      else
+        _other -> igniter
+      end
     end
 
     defp ci(igniter, true) do
