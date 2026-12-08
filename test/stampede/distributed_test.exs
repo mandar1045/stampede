@@ -58,7 +58,16 @@ defmodule Stampede.DistributedTest do
   test "splits rates between nodes", %{peer: peer} do
     result = Stampede.run(Arriving, rate: 40, duration: 1_000, nodes: [node(), peer])
 
-    assert result.metrics["iteration"].count in 36..40
+    # The iterations each node started, by VU: the first node's VUs have odd
+    # ids, the second's even ones. Iterations still going when the plan ends
+    # are cut off, and on a busy machine there can be several, so the ones
+    # that finished say less about the split.
+    started =
+      for {"arriving." <> id, %{count: count}} <- result.metrics, reduce: %{0 => 0, 1 => 0} do
+        acc -> Map.update!(acc, rem(String.to_integer(id) + 1, 2), &(&1 + count))
+      end
+
+    assert started[0] in 16..20 and started[1] in 16..20, "started: #{inspect(started)}"
   end
 
   @tag :tmp_dir
