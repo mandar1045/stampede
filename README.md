@@ -257,6 +257,11 @@ you pass `--chaos`, and a node is only taken down when you name it. The
 [guide](https://stampede.hexdocs.pm/chaos.html) has every action and what it
 does to your app.
 
+The HTML report has the same in a table, and marks each action on every chart.
+This is a cluster of two Supabase Realtime nodes:
+
+![The HTML report of chaos on a two-node Supabase Realtime cluster: a 15-second split lost 40,130 tracked messages with no errors, then what killing 40 channels and a registry partition did to users](https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/report-chaos-realtime.png)
+
 ## Record a session
 
 Writing a LiveView scenario by hand means looking up event names and form
@@ -439,6 +444,8 @@ the probe and the profiler watching the server:
 | Lost, duplicated, out of order | 0, 0, 0 | 0, 0, 0 |
 | Delivery p50 / p99 | 646µs / 1.50ms | 620µs / 1.20ms |
 
+![The HTML report of 100,000 users on AWS with every message checked: 78,550,968 messages, 0 lost, 0 missed, delivery p95 1.15ms](https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/report-delivery-100k.png)
+
 Checking every delivery cost the load test about 2 points of CPU and 20 KB a
 user, and the server nothing, and over the hour the server's memory held.
 The runs are in
@@ -549,7 +556,9 @@ three runs. `mix stampede.gen.ci loadtest/home.exs` writes the workflow. The
 [guide](https://stampede.hexdocs.pm/ci.html) has the rest, and
 [a demo repo](https://github.com/mandar1045/stampede-ci-demo/pulls) has two
 pull requests on a fresh Phoenix app: one that changes nothing and passes,
-and one that makes the home page 20ms slower and fails.
+and one that makes the home page 20ms slower and fails:
+
+![Stampede's GitHub Action commenting on a pull request that made the home page 20ms slower: http.request p95 from 10.00ms to 29.45ms, marked FAIL](https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/ci-comment-demo.png)
 
 **More machines.** One machine runs out of CPU or ports long before a good
 Phoenix server does. Start a node on each extra machine and pass
@@ -562,6 +571,80 @@ project.
 
 **Your own metrics.** There are `:telemetry` events for every timing, counter
 and check, and for each second of a run.
+
+## Every version, in pictures
+
+What each release showed, newest first: the pictures above, and those that
+earlier versions of this README had.
+
+### v1.5.0 (December 8, 2026)
+
+Checking that every message arrived, chaos under load, the profiler, recording a crowd, and the CI gate.
+
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/report-delivery-100k.png" width="49%%" alt="The HTML report of 100,000 users on AWS with every message checked: 78,550,968 messages, 0 lost, delivery p95 1.15ms">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/report-chaos-realtime.png" width="49%%" alt="The HTML report of chaos on a two-node Supabase Realtime cluster: a 15-second split lost 40,130 tracked messages with no errors">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/report-profile-feed.png" width="49%%" alt="The HTML report of the N+1 feed: the functions the busiest processes were in, each with the line of the app's code that called it, and a flame graph">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/ci-comment-demo.png" width="49%%" alt="Stampede's GitHub Action commenting on a pull request that made the home page 20ms slower, marked FAIL">
+
+### v1.4.0 (November 8, 2026)
+
+A real database, 40,000 users with Postgres, a Stampede page in LiveDashboard, load tests in Livebook, and a new look for the dashboard and the report.
+
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/dashboard-postgres-40k.gif" width="49%%" alt="The dashboard climbing to 40,000 users with 0 errors on the chat app, replayed from the run's saved results">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/postgres-chat-40k.gif" width="49%%" alt="The dashboard before its new look, on the 40,000-user chat app: VUs, the server's schedulers, memory, processes and run queue, and the latency of joins, history and sends">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/report-600k.png" width="49%%" alt="The HTML report of the 600,000-user run: held 600,000 VUs, each find-limit step shaded green, with the latency of joins, pushes and connects">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/report-server-600k.png" width="49%%" alt="The Server section of the HTML report: schedulers, memory, 1.2 million processes and the run queue on the way to 600,000 users">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/dashboard-600k.gif" width="49%%" alt="The dashboard following the 600,000-user run, replayed from its saved results and sped up, through every find-limit step to 600,000 users with 0 errors">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/livedashboard-tab-600k.gif" width="49%%" alt="LiveDashboard's Stampede tab following the 600,000-user run, replayed from its saved results, through to 600,000 users with 0 errors">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/livedashboard-tab.gif" width="49%%" alt="A probed run in LiveDashboard's Stampede tab, sped up, ramping to 200 users with 0 errors next to the run before it">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/livebook-smart-cell.gif" width="49%%" alt="The Load test smart cell in Livebook, sped up: the run shows live, then the report with the app's own numbers">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/livebook-smart-cell-form.png" width="49%%" alt="The Load test smart cell in Livebook: what to load test, how many users, and the app's node to probe">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/livebook-report-600k.png" width="49%%" alt="The 600,000-user run's saved results shown as the report in Livebook">
+
+### v1.3.2 (November 4, 2026)
+
+2,000,000 users on one 16-core Phoenix server.
+
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/dashboard-2m.gif" width="49%%" alt="The dashboard following a real run, sped up, as one Phoenix server climbs to 2,000,000 users with 0 errors">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/benchmark-2m.png" width="49%%" alt="The dashboard at 2,000,000 users, with the server's own CPU, memory and processes">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/badge-2m.svg" alt="load tested: 2,000,000 VUs">
+
+### v1.3.1 (November 1, 2026)
+
+The 50,000-user run on a real product, from the load test, the server's own metrics and a real browser, and signing in recorded.
+
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/dashboard-50k.gif" width="49%%" alt="The dashboard following a real run, sped up, as it ramps up to 50,000 users and holds them for 10 minutes">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/grafana-50k.gif" width="49%%" alt="The server's own metrics in Grafana, climbing to 50,000 connected users and about 112,000 events a second, then holding">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/real-browser.gif" width="49%%" alt="A real browser client, subscribed and receiving the load test's messages during the run">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/livedashboard-ramp.gif" width="49%%" alt="Phoenix LiveDashboard inside the server, climbing to 50,020 ports and about 100,000 processes on a 4-core Arm machine">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/readme/sign-in.gif" width="49%%" alt="Signing in to a phx.gen.auth app in Firefox while Stampede records it">
+
+### v1.3.0 (November 1, 2026)
+
+Recording a session, seeing inside your app with the probe, AI chat APIs, 600,000 users on 4 cores, and 50,000 on a real product.
+
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/benchmark-600k.png" width="49%%" alt="The HTML report of the 600,000-user run">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/benchmark-server.png" width="49%%" alt="The Server section of the HTML report">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/realtime-50k.png" width="49%%" alt="The server's own metrics during the run, holding 50,000 connected users at about 112,000 events a second">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/realtime-50k-livedashboard.png" width="49%%" alt="Phoenix LiveDashboard in Realtime during the run, with 50,020 ports and 100,749 processes on a 4-core Arm machine">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/grafana.png" width="49%%" alt="Grafana showing a run ramping up to 200 users, with its requests per second and latency">
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/main/assets/badge-600k.svg" alt="load tested: 600,000 VUs">
+
+### v1.2.0 (October 29, 2026)
+
+`--find-limit`, which finds how many users your app can take, and the badge it writes.
+
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/v1.2.0/assets/badge-example.svg" alt="load tested: 12,000+ VUs">
+
+### v1.1.0 (October 24, 2026)
+
+The live dashboard.
+
+<img src="https://raw.githubusercontent.com/mandar1045/stampede/v1.1.0/assets/dashboard.gif" width="70%" alt="The dashboard following a run as it ramps up to 400 users and back down">
+
+### v1.0.0 (October 20, 2026)
+
+The first release, with no pictures: it printed the summary at the end of a run, as Stampede still does.
 
 ## Guides
 
