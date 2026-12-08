@@ -397,6 +397,12 @@ and the rest in the repo, and the
 [case study](https://stampede.hexdocs.pm/supabase_realtime.html) has what this
 one workload doesn't show.
 
+I also ran it as a cluster of two nodes, with users in each room on both:
+1,077,111 tracked broadcasts crossed it with none lost, and while the two
+nodes were split for 15 seconds, every message between them was lost without
+an error or a dropped connection. That run is in
+[`bench/realtime`](https://github.com/mandar1045/stampede/tree/main/bench/realtime).
+
 ### 40,000 users with a real database
 
 The runs above barely touch a database, so this is a chat app that keeps every
@@ -418,6 +424,25 @@ real database. Past 40,000 it hit three limits at once: the app's schedulers
 were 96% busy, queries waited for one of the pool's 10 connections, and
 Postgres was mostly waiting to write its log to disk. Working that out by hand
 is what made me teach `--probe` to watch the database.
+
+### 100,000 users, every message checked
+
+Also on AWS: one 8-core server running a stock Phoenix app, with 100,000
+users in rooms of 100, each saying something every 60 to 120 seconds, which
+the app sends to everyone in the room. That's about 87,000 deliveries a
+second. Stampede checked every one of them arrived, once and in order, with
+the probe and the profiler watching the server:
+
+| | 100,000 users, 15 minutes | 50,000 users, an hour |
+|---|---:|---:|
+| Messages delivered | 78,550,968 | 205,921,200 |
+| Lost, duplicated, out of order | 0, 0, 0 | 0, 0, 0 |
+| Delivery p50 / p99 | 646µs / 1.50ms | 620µs / 1.20ms |
+
+Checking every delivery cost the load test about 2 points of CPU and 20 KB a
+user, and the server nothing, and over the hour the server's memory held.
+The runs are in
+[`bench/million`](https://github.com/mandar1045/stampede/tree/main/bench/million#what-checking-every-message-costs-at-100000-users-december-7-2026).
 
 ### 12,000 LiveView users on my laptop
 
@@ -521,7 +546,10 @@ end
 and the branch it goes into, in the same job, comments with what got slower,
 and fails the job when a timing got more than 20% slower in every one of
 three runs. `mix stampede.gen.ci loadtest/home.exs` writes the workflow. The
-[guide](https://stampede.hexdocs.pm/ci.html) has the rest.
+[guide](https://stampede.hexdocs.pm/ci.html) has the rest, and
+[a demo repo](https://github.com/mandar1045/stampede-ci-demo/pulls) has two
+pull requests on a fresh Phoenix app: one that changes nothing and passes,
+and one that makes the home page 20ms slower and fails.
 
 **More machines.** One machine runs out of CPU or ports long before a good
 Phoenix server does. Start a node on each extra machine and pass
@@ -540,6 +568,7 @@ and check, and for each second of a run.
   * [Pages behind a login](https://stampede.hexdocs.pm/login.html)
   * [Phoenix Presence](https://stampede.hexdocs.pm/presence.html)
   * [Checking every message arrived](https://stampede.hexdocs.pm/delivery.html)
+  * [Breaking things on purpose](https://stampede.hexdocs.pm/chaos.html)
   * [GraphQL subscriptions with Absinthe](https://stampede.hexdocs.pm/absinthe.html)
   * [Load tests in CI](https://stampede.hexdocs.pm/ci.html)
   * [Spreading the load over machines](https://stampede.hexdocs.pm/distributed.html)
@@ -547,6 +576,7 @@ and check, and for each second of a run.
   * [Seeing inside your app](https://stampede.hexdocs.pm/probe.html)
   * [Watching a run in Prometheus and Grafana](https://stampede.hexdocs.pm/prometheus.html)
   * [Recording a session](https://stampede.hexdocs.pm/recording.html)
+  * [Recording a crowd](https://stampede.hexdocs.pm/crowd.html)
   * [Case study: Supabase Realtime](https://stampede.hexdocs.pm/supabase_realtime.html)
 
 ## Why not k6, Locust or Artillery?

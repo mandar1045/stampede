@@ -104,6 +104,10 @@ sleep to every request:
 9 percentiles got more than 20.0% slower
 ```
 
+The [demo repo](https://github.com/mandar1045/stampede-ci-demo/pulls) has
+the action on two pull requests to a fresh Phoenix app, one that passes and
+one that fails.
+
 When both branches ran with `--probe`, it also shows how the busiest
 functions' share of the work and the queries' p95 changed, to point at the
 code. The HTML report and the JSON of both branches are kept with the run.
