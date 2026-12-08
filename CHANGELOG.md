@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.5.0 (2026-12-07)
+## v1.5.0 (2026-12-08)
 
 A load test that only counts errors can pass while users lose messages, so
 this release looks past the errors. It checks that every message reached
