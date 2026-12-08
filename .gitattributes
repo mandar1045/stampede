@@ -1,4 +1,5 @@
-# Benchmark output and the generated assets of the benchmark's Phoenix app,
+# Benchmark output and the generated assets of the benchmarks' Phoenix apps,
 # left out of GitHub's language stats.
-bench/million/results/** linguist-generated
-bench/million/app/priv/static/** linguist-vendored
+bench/*/results/** linguist-generated
+bench/**/priv/static/** linguist-vendored
+bench/**/assets/vendor/** linguist-vendored
