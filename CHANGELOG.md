@@ -1,12 +1,5 @@
 # Changelog
 
-## v1.5.1 (2026-12-08)
-
-  * `mix igniter.install stampede` works with Igniter 0.9, which wrote the
-    dependency as `{:stampede, "~> 1.0", only: :dev, :test}`, which doesn't
-    compile, so the install stopped there. Stampede now writes it itself, as
-    `only: [:dev, :test]`
-
 ## v1.5.0 (2026-12-08)
 
 A load test that only counts errors can pass while users lose messages, so

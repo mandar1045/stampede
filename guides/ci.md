@@ -52,7 +52,7 @@ jobs:
           elixir-version: "1.20"
           otp-version: "29"
 
-      - uses: mandar1045/stampede@v1.5.1
+      - uses: mandar1045/stampede@v1.5.0
         with:
           scenario: loadtest/home.exs
           setup: mix ecto.create && mix ecto.migrate
