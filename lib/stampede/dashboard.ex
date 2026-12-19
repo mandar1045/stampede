@@ -38,6 +38,10 @@ defmodule Stampede.Dashboard do
   # lives as long as the app does.
   @shared_keep 20
 
+  # How many headers a request may have before it is dropped, so that a
+  # connection can't be held open by sending headers forever.
+  @max_headers 100
+
   @doc """
   Starts a dashboard and the web server that serves it.
 
@@ -157,7 +161,8 @@ defmodule Stampede.Dashboard do
       with {:ok, listen} <- :gen_tcp.listen(opts[:port], listen_opts) do
         {:ok, port} = :inet.port(listen)
         dashboard = self()
-        spawn_link(fn -> accept(listen, dashboard) end)
+        hosts = allowed_hosts(opts[:ip])
+        spawn_link(fn -> accept(listen, dashboard, hosts) end)
         {:ok, listen, "http://#{:inet.ntoa(opts[:ip])}:#{port}"}
       end
     end
@@ -336,33 +341,49 @@ defmodule Stampede.Dashboard do
 
   ## Web server
 
-  defp accept(listen, dashboard) do
+  # On a loopback address, the page only answers requests for a name that
+  # points there, which keeps a web page on another site from reading it
+  # through a name that it moves to 127.0.0.1 after the page loads (DNS
+  # rebinding). On any other address, any name is taken.
+  defp allowed_hosts({127, _, _, _} = ip), do: loopback_hosts(ip)
+  defp allowed_hosts({0, 0, 0, 0, 0, 0, 0, 1} = ip), do: loopback_hosts(ip)
+  defp allowed_hosts(_ip), do: nil
+
+  defp loopback_hosts(ip) do
+    address = to_string(:inet.ntoa(ip))
+    address = if tuple_size(ip) == 8, do: "[" <> address <> "]", else: address
+    Enum.uniq(["localhost", "127.0.0.1", "[::1]", address])
+  end
+
+  defp accept(listen, dashboard, hosts) do
     case :gen_tcp.accept(listen) do
       {:ok, socket} ->
         pid =
           spawn(fn ->
             receive do
-              :serve -> serve(socket, dashboard)
+              :serve -> serve(socket, dashboard, hosts)
             end
           end)
 
         :ok = :gen_tcp.controlling_process(socket, pid)
         send(pid, :serve)
-        accept(listen, dashboard)
+        accept(listen, dashboard, hosts)
 
       {:error, _reason} ->
         :ok
     end
   end
 
-  defp serve(socket, dashboard) do
+  defp serve(socket, dashboard, hosts) do
     response =
       with {:ok, {:http_request, :GET, {:abs_path, target}, _version}} <-
              :gen_tcp.recv(socket, 0, 5_000),
-           :ok <- skip_headers(socket) do
+           {:ok, host} <- read_headers(socket),
+           :ok <- check_host(host, hosts) do
         %URI{path: path, query: query} = URI.parse(target)
         respond(path, URI.decode_query(query || ""), dashboard)
       else
+        {:error, :host} -> {403, [], "Forbidden"}
         _other -> {404, [], "Not found"}
       end
 
@@ -375,13 +396,35 @@ defmodule Stampede.Dashboard do
   end
 
   # The request is read to the end, so that closing the socket does not
-  # reset the connection before the browser reads the response.
-  defp skip_headers(socket) do
+  # reset the connection before the browser reads the response. Returns the
+  # Host header, if there was one.
+  defp read_headers(socket, host \\ nil, count \\ 0)
+  defp read_headers(_socket, _host, @max_headers), do: {:error, :too_many_headers}
+
+  defp read_headers(socket, host, count) do
     case :gen_tcp.recv(socket, 0, 5_000) do
-      {:ok, :http_eoh} -> :ok
-      {:ok, {:http_header, _, _, _, _}} -> skip_headers(socket)
-      other -> other
+      {:ok, :http_eoh} ->
+        {:ok, host}
+
+      {:ok, {:http_header, _, name, _, value}} ->
+        host = if host == nil and host_header?(name), do: value, else: host
+        read_headers(socket, host, count + 1)
+
+      other ->
+        {:error, other}
     end
+  end
+
+  defp host_header?(:Host), do: true
+  defp host_header?(name) when is_binary(name), do: String.downcase(name) == "host"
+  defp host_header?(_name), do: false
+
+  defp check_host(_host, nil), do: :ok
+  defp check_host(nil, _hosts), do: :ok
+
+  defp check_host(host, hosts) do
+    name = host |> String.replace(~r/:\d+\z/, "") |> String.downcase()
+    if name in hosts, do: :ok, else: {:error, :host}
   end
 
   defp respond("/", _params, dashboard) do
@@ -433,11 +476,12 @@ defmodule Stampede.Dashboard do
   defp download(_name), do: :error
 
   defp http_response(status, headers, body) do
-    reason = %{200 => "OK", 204 => "No Content", 404 => "Not Found"}
+    reason = %{200 => "OK", 204 => "No Content", 403 => "Forbidden", 404 => "Not Found"}
 
     headers = [
       {"content-length", Integer.to_string(IO.iodata_length(body))},
       {"cache-control", "no-store"},
+      {"x-content-type-options", "nosniff"},
       {"connection", "close"} | headers
     ]
 
